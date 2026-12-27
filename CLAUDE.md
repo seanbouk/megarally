@@ -1,0 +1,48 @@
+# Mega rally: a rally game for the Mega CD
+
+"It's Sega Rally for Mega CD. Obviously it's a super scaler, but it feels like a 3D rally
+game." The Mega Drive's planes and scrolling draw the world; the Mega CD is used as a sprite
+manipulation engine for the cars (and maybe trackside work), plus PCM audio and the CD as a
+"massive cartridge". "Mega rally" is a working title.
+
+Sean prefers plain, direct prose, and wants to be pushed back on where an idea fights the
+hardware.
+
+## Read first
+- `docs/design.md`: the game, Sean's calls, the experiment plan, and open pushback points.
+- `docs/hardware.md`: layers, scrolling, bandwidth, and facts confirmed in Ascent.
+- `docs/lessons-from-ascent.md`: what the previous Mega CD spike (a Descent demake) measured.
+- `docs/cars.md`: the car collection and how each should drive.
+- `docs/dev-setup.md`: build, run and test.
+
+## State (27 December 2026)
+- Folder initialised from Ascent's tooling. No game code yet.
+- `disc/` is a working boot template (both CPUs, Word RAM handoff, counters). `run.bat`
+  builds it and opens RetroArch. Checked: it builds and boots in Genesis Plus GX.
+- `harness/` runs 68000 routines on a cycle-exact core (Moira); `kernels/example.s` works.
+- Next: the floor-layer experiments (design.md, "Where to start").
+
+## Rules
+- **Measure before believing.** In Ascent every speed estimate was 4-5x optimistic until it
+  was measured, on the harness or on a disc. Label every figure as measured (and where:
+  harness, emulator, hardware) or estimated.
+- **Targets:** 60fps goal, 30 acceptable. Two-player mode is required, but not at the expense
+  of one player.
+- **References for feel only:** Sega Rally, Art of Rally, Outrun, Batman Returns. No assets,
+  names, logos or levels from them. Sean makes all art and sound (Blender renders are fine
+  and cheap). Real car names are fine; keep liveries original, no manufacturer logos.
+- **Never commit or distribute a Sega BIOS.** Sean's dumps live in the git-ignored `bios/`.
+- **Files Sean will open** (screenshots, renders, videos, previews) go in the git-ignored
+  `private/`, never the scratchpad. To capture RetroArch, use `tools/shoot.sh` headless, or
+  PrintWindow on RetroArch's own window; never screenshot the whole desktop (it captures
+  Sean's private tabs).
+- **Git:** commit as Sean's Dubit identity (the global git config on this machine). No licence
+  file: the repo stays at GitHub's default. End commit messages with the Co-Authored-By line
+  the harness gives.
+- **Line endings:** `.gitattributes` keeps LF except `.bat` (CRLF). Shell scripts written
+  from Windows tools must not get CRLF, or bash fails.
+- **Toolchain gotchas:** the repo path has a space (make can't cope, so builds run in a WSL
+  copy); Megadev project IDs are at most 11 characters; make doesn't track `#include`d files,
+  so builds are always clean; no 32-bit multiply/divide helpers in C.
+- **Costs to keep low:** the expensive things here are DMA (swapping assets into VRAM) and
+  per-line interrupts on the main CPU, more than raw CPU.
