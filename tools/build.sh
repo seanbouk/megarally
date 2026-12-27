@@ -1,8 +1,11 @@
 #!/bin/bash
-# Build disc/ into build/megarally.iso + .cue, in WSL.
+# Build the disc into build/megarally.iso + .cue, in WSL.
 # The repo path contains a space, which make can't handle, so the disc sources are mirrored
 # into ~/megarally-build and built there. Always builds clean (make doesn't track #include).
-# From Windows: run.bat. From Git Bash: MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -u dev -- bash tools/build.sh [REGION=US VIDEO=NTSC]
+#   disc/game/  the game: main.c + hot.s (main CPU), sub.c + sub_crt.s (sub CPU)
+#   disc/src/   the boot sector, which loads the game's files
+#   tools/gen_game.py  placeholder art and the test courses
+# From Windows: run.bat. From Git Bash: MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -u dev -- bash tools/build.sh
 set -euo pipefail
 MEGADEV_COMMIT=7a7246c
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,11 +14,34 @@ if [ ! -d "$HOME/src/megadev" ]; then
   git clone -q https://github.com/drojaazu/megadev "$HOME/src/megadev"
   git -C "$HOME/src/megadev" checkout -q "$MEGADEV_COMMIT"
 fi
-rm -rf "$WORK"; mkdir -p "$WORK"
+rm -rf "$WORK"; mkdir -p "$WORK/gen" "$WORK/disc_root"
 cp -r "$ROOT/disc/." "$WORK/"
 cd "$WORK"
-make "$@" all
+python3 "$ROOT/tools/gen_game.py" gen
+
+P=m68k-linux-gnu-
+CC="${P}gcc -m68000 -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fno-pic -nostdlib -Wall -Wextra -Igame -Igen"
+$CC -c game/main.c -o gen/main.o
+$CC -c game/hot.s -o gen/hot.o
+$CC -c game/sub.c -o gen/sub.o
+$CC -c game/sub_crt.s -o gen/sub_crt.o
+for x in main:hot sub:sub_crt; do
+  n=${x%%:*}
+  ${P}ld -z noexecstack -T game/$n.ld -o gen/$n.elf gen/${x##*:}.o gen/$n.o
+  ${P}objcopy -O binary gen/$n.elf gen/$n.bin
+  ${P}nm -n gen/$n.elf > gen/$n.sym
+  echo "$n.bin: $(stat -c %s gen/$n.bin) bytes"
+done
+# GAME.BIN: the main program in the first 64KB, then the art
+python3 - <<'PY'
+m = open('gen/main.bin', 'rb').read()
+assert len(m) <= 0x7000, 'main program too big'
+open('disc_root/GAME.BIN', 'wb').write(m.ljust(0x10000, b'\0') + open('gen/art.bin', 'rb').read())
+PY
+cp gen/sub.bin disc_root/SUB.BIN
+
+make "$@" LD_FLAGS=--defsym=SP_LENGTH=0x7000 all
 mkdir -p "$ROOT/build"
-cp megarally.iso "$ROOT/build/"
+cp megarally.iso gen/*.sym "$ROOT/build/"
 printf 'FILE "megarally.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n' > "$ROOT/build/megarally.cue"
 echo "built build/megarally.iso and build/megarally.cue"

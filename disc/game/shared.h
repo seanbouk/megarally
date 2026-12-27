@@ -1,0 +1,50 @@
+/* Shared by both CPUs: the frame the sub CPU builds in Word RAM each frame, and types. */
+#ifndef SHARED_H
+#define SHARED_H
+typedef unsigned char u8; typedef signed char s8;
+typedef unsigned short u16; typedef signed short s16;
+typedef unsigned int u32; typedef signed int s32;
+
+#define VIEW_TOP   32         /* first line of the view: 2 blank rows and 2 timer rows above */
+#define VIEW_END   208        /* line after the view: 2 blank rows below */
+#define VS_N       (VIEW_END - VIEW_TOP)
+#define TILT_N     ((VIEW_END - VIEW_TOP) / 2)        /* tilted: 20 columns every 2 lines */
+#define LAPS       3
+
+/* settings changed live with the pad */
+enum { T_CAM, T_HILL, T_TILT, T_SIDE, T_AUTO, T_COUNT };
+
+typedef struct {
+    u16 tilted;               /* 1: use vst (column mode), 0: use vs */
+    s16 tilt_now;             /* 1/16 pixel per column */
+    s16 sky[20];              /* backdrop vertical scroll per column (only [0] when flat) */
+    s16 car_x, car_y;         /* top left of the 64x48 car on screen */
+    u16 car_frame, car_flip;
+    u16 speed;                /* km/h */
+    u16 lap;                  /* 1..LAPS */
+    u16 race, laptime, last, best;     /* in 50ths of a second; 0 = none yet */
+    u16 finished;
+    u16 tun, tunval[T_COUNT];
+    u16 ticks_sim, ticks_road, ticks_tilt;   /* sub CPU stopwatch, 30.72us each */
+    u16 pad[2];
+} Info;                       /* a whole number of longs */
+
+typedef struct {
+    Info i;
+    s16 hs[512];              /* line scroll table: backdrop, road, for each of 224 lines, and spare */
+    s16 vs[VS_N];
+    s16 vst[TILT_N * 20];
+} Frame;
+
+/* main -> sub, in the command registers, valid while Word RAM is handed over */
+#define CMD_START 0x8000      /* word 0: start a race: | course << 4 | car */
+/* word 1: pad held, word 2: pad newly pressed, word 3: vblanks since the last frame */
+enum { P_UP = 1, P_DOWN = 2, P_LEFT = 4, P_RIGHT = 8, P_B = 16, P_C = 32, P_A = 64, P_START = 128 };
+
+/* in assembler because GCC likes to turn C multiplies into 32-bit library calls */
+static inline s32 muls(s16 a, s16 b) { s32 r; __asm__("muls.w %2,%0" : "=d"(r) : "0"(a), "dmi"(b) : "cc"); return r; }
+static inline u32 mulu(u16 a, u16 b) { u32 r; __asm__("mulu.w %2,%0" : "=d"(r) : "0"(a), "dmi"(b) : "cc"); return r; }
+static inline s16 divs(s32 a, s16 b) { __asm__("divs.w %1,%0" : "+d"(a) : "d"(b) : "cc"); return (s16)a; }
+static inline u16 divu(u32 a, u16 b) { __asm__("divu.w %1,%0" : "+d"(a) : "d"(b) : "cc"); return (u16)a; }
+static inline u16 modu(u32 a, u16 b) { __asm__("divu.w %1,%0" : "+d"(a) : "d"(b) : "cc"); return (u16)(a >> 16); }
+#endif

@@ -94,9 +94,12 @@ None are from hardware yet. Full write-up: `docs/lessons-from-ascent.md`.
   drawing front to back gives occlusion. ASIC lines are affine (start + step), so perspective
   needs narrow strips. Genesis Plus GX doesn't model ASIC slowdown from sub CPU Word RAM
   access, so real ASIC time may be up to about 2x.
+- **The BIOS leaves Word RAM with the main CPU.** Set DMNA from the main CPU before the sub CPU
+  loads files into it (found in Mega rally; the load stalls otherwise).
 - **0xA12006** holds the hblank interrupt vector's low word; set it to 0xFD0C before enabling
   hblank interrupts or they jump into garbage.
-- **A VDP register write between a VRAM address command and its data** corrupts the write
+- **A VDP register write between an address command and its data** (VRAM, CRAM or scroll RAM)
+  corrupts the write
   (watch interrupt handlers that touch VDP registers).
 - **Counting hblank interrupts to find a line drifts** if interrupts are ever masked; read the
   VDP's line counter instead.

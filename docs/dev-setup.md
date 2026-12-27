@@ -20,9 +20,19 @@ Same toolchain as Ascent, already installed on Sean's machine. Everything builds
   divide helpers: use inline `muls.w`/`divs.w` or write them.
 - The repo path contains a space; make can't handle that, so `tools/build.sh` mirrors `disc/`
   into `~/megarally-build` and builds there. It always builds clean.
-- `disc/` is a working template from Ascent: both CPUs running, the sub CPU drawing a tilemap
-  into 2M Word RAM, the main CPU copying it to plane A each vblank, with counters. Replace it
-  as the game grows.
+- `disc/src/` is the boot sector. It loads two files from the disc: `SUB.BIN` (sub CPU program,
+  to 0x10000) and `GAME.BIN` (main CPU program and art, through Word RAM). `disc/game/` is the
+  game itself. `tools/build.sh` compiles both programs and runs `tools/gen_game.py`.
+- GCC turns some C multiplies into library calls that aren't linked. Use `muls`/`mulu`/`divs`/
+  `divu` from `disc/game/shared.h`.
+
+## Test build controls
+- Grid: D-pad to choose, Start to drive.
+- Driving: left/right steer, B go, A brake, Start back to the grid. C picks a setting (camera
+  height, hill size, tilt, roadside, autopilot) and up/down changes it.
+- RetroArch's default keys: arrows, Z = B, A = A, X = C, Enter = Start.
+- `tools/cost.sh` measures CPU time and dropped frames on every course;
+  `python tools/sheet.py a b c` tiles screenshots from `private/shots`.
 
 ## BIOS
 Sean's own dumps are in the git-ignored `bios/`: his console's EU Model 1 v1.00, plus

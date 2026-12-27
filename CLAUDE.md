@@ -16,11 +16,16 @@ hardware.
 - `docs/dev-setup.md`: build, run and test.
 
 ## State (27 December 2026)
-- Folder initialised from Ascent's tooling. No game code yet.
-- `disc/` is a working boot template (both CPUs, Word RAM handoff, counters). `run.bat`
-  builds it and opens RetroArch. Checked: it builds and boots in Genesis Plus GX.
+- Step 1 of the plan is built: `run.bat` boots to the arcade grid (3 cars x 5 test courses),
+  with a driveable road, hills, tilt, roadside changes, race and lap timers, live settings and
+  an autopilot. All five courses hold 50fps in Genesis Plus GX. Not yet run on hardware.
+- `disc/game/` is the game: `sub.c` (car, road and tilt tables), `main.c` (grid, timers, VDP),
+  `hot.s` (line interrupts), `shared.h` (the frame passed between the CPUs).
+  `tools/gen_game.py` makes the placeholder art and the courses.
+- `tools/cost.sh` measures every course headless with the autopilot. Run it after any change to
+  the road or tilt code.
 - `harness/` runs 68000 routines on a cycle-exact core (Moira); `kernels/example.s` works.
-- Next: the arcade grid and floor experiments, straight on disc (design.md, "Where to start").
+- Next: Sean's verdict on camera and tilt, then step 2 (design.md, "Where to start").
 
 ## Rules
 - **Measure before believing.** In Ascent every speed estimate was 4-5x optimistic until it

@@ -50,6 +50,7 @@ def main():
     ap.add_argument('--shot', action='append', default=[], help='FRAME:file.png')
     ap.add_argument('--press', action='append', default=[], help='FRAME:button[:frames]')
     ap.add_argument('--opt', action='append', default=[], help='core option key=value')
+    ap.add_argument('--ram', action='append', default=[], help='FRAME:ADDR:LEN (hex): print main CPU work RAM')
     ap.add_argument('--quiet', action='store_true')
     a = ap.parse_args()
 
@@ -142,6 +143,14 @@ def main():
                 held.add(b)
         want[0] = n in shots
         core.retro_run()
+        for r in a.ram:
+            f, ad, ln = r.split(':')
+            if int(f) == n:
+                core.retro_get_memory_data.restype = C.c_void_p
+                m = C.string_at(core.retro_get_memory_data(2), 0x10000)
+                o = int(ad, 16) & 0xFFFF
+                b = bytes(m[(o + i) ^ 1] for i in range(int(ln, 16)))   # the core keeps words byte-swapped
+                print('ram', n, ad, b.hex())
         for p in shots.get(n, []):
             if frame[0]:
                 png(p, *frame[0])

@@ -1,6 +1,6 @@
 # Mega CD rally game: design
 
-Working title "Mega rally". Nothing of the game is built yet. This merges the notes from a
+Working title "Mega rally". Step 1 of the plan (the grid and the floor) is built. This merges the notes from a
 chat on 25 December 2026 (the original `README.md` of `mega-cd-rally-notes.zip`) with Sean's
 direction from 27 December, and what the Ascent spike taught us about the hardware.
 
@@ -206,18 +206,38 @@ should need three different techniques for the first three cars.
 8. **PAL only, 50Hz** (settled 27 December). Sean's console isn't switched.
 9. **Real car names:** fine in a free fan game, but keep liveries original and avoid
    manufacturer logos.
-10. **VRAM limits roadside variety (estimate).** One full set of road widths, 512 pixels wide
-    and 128 rows, is about 32KB of tiles, or 16KB if mirrored, out of 64KB. A 512-pixel-tall
-    plane holds about four sets, and light/dark speed bands use two. So expect about two
-    roadside looks at once, with more swapped in gradually.
-11. **Tilt is the expensive effect.** 20 column values don't fit between lines, so a tilted road
-    updates every second line at best and may tear. It may have to be kept to certain corners.
+10. **Roadside variety is limited by plane height, not VRAM.** Four full sets of road rows took
+    only 354 tiles (11KB) with the simple placeholder art, far less than first estimated. But a
+    512-pixel-tall plane holds just four sets, and light/dark speed bands use two of them, so
+    there are two roadside looks at once. More detailed art will use more tiles.
+11. **Tilt works at 50fps, at a price** (measured, see "Step 1 results"). It also needs the left
+    16 pixels hidden, because column scrolling garbles them.
 12. **Difficulty belongs to each car and course pair,** not to the course, or the wrong car for
     a surface can never win gold. The leader's pace is the number to tune.
 
+## Step 1 results (measured 27 December, Genesis Plus GX, PAL, autopilot)
+| | Flat or hilly road | Tilted road |
+|---|---|---|
+| Sub CPU, per 20ms frame | about 9ms, worst 11 | about 15ms, worst 16.5 |
+| Main CPU busy | 32% | 61% |
+| Dropped frames | 0 | 0 |
+
+- **What that leaves for the car:** about 9ms of sub CPU time on a flat road but only about 3ms
+  on a tilted one. The road code is still C and can be made faster.
+- **Different left and right roadsides leak on sharp bends.** The plane is 512 pixels wide and
+  repeats, so when the far road swings well to one side, the opposite roadside shows at the
+  screen's edge (water beyond the cliff). Same look both sides, or matching far colours, hides it.
+- **A 4m car needs 64 pixels** once it turns side-on, which limits it to 16 pixels a metre: about
+  28 pixels wide from behind. A bigger car needs a bigger buffer.
+- The road can be at most 126 pixels wide each side. Low camera plus big hills reaches that.
+- A distant hairpin can show as a small mound, because each line can only show one slice of road.
+- The road tiles are high priority so they cover the sky, which means cars must be high priority
+  too. A canopy stage will need this rearranged, and so will shadow/highlight stages.
+- Not checked yet: anything on hardware, including colour dots and column scroll timing.
+
 ## Where to start (agreed order, 27 December)
 Everything runs on a disc from the start, launched with `run.bat`.
-1. Arcade grid and floor: a plain cars x courses grid that starts any pair, with test courses
+1. (Built, waiting for Sean's verdict.) Arcade grid and floor: a plain cars x courses grid that starts any pair, with test courses
    for hills, tilt and roadsides. Pad controls change the settings live, and an on-screen
    readout shows the cost. Find the tilt limit by eye.
 2. Measurements on the same disc: line interrupt cost, DMA per frame, the window-masked
