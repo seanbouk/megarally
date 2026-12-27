@@ -33,6 +33,7 @@ Same toolchain as Ascent, already installed on Sean's machine. Everything builds
   tilt in quarter pixels a column, roadside, autopilot).
 - Tilt only shows in the corners of BANKS and MIX; the other courses have no banking to scale.
 - RetroArch's default keys: arrows, Z = B, A = A, X = C, Enter = Start.
+- `tools/slide_test.sh COURSE` throws the car about and saves frames, to look for drawing faults.
 - `tools/cost.sh` measures CPU time and dropped frames on every course;
   `python tools/sheet.py a b c` tiles screenshots from `private/shots`.
 

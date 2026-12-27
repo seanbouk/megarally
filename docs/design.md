@@ -77,6 +77,10 @@ From 27 December:
 - **Tilt is a per-course option, not a standard effect** (Sean's call). About 5 on the TILT
   setting looks right (up to about 4.5 degrees). A course that uses it must save about 5ms of sub
   CPU time elsewhere. The cost is the same at any angle, and is only paid while the view leans.
+- **The camera's direction is limited, the car's isn't** (Sean's call): the camera stays within 35
+  degrees of the way the course runs. Past that the near road doesn't fit the plane and breaks up.
+  What matters is that the car moves like 3D.
+- Each tilted course picks its own amount, and can have its artwork adjusted to suit.
 - Camera height is probably 12 (6m). Sean suggests offering it in an options screen.
 - Later: the front wheels should visibly turn when steering (with the paper-craft car, step 4).
 - **Two-player mode can be track only** (no canopy/top layer plane), if that's what the
@@ -240,8 +244,8 @@ should need three different techniques for the first three cars.
 | Main CPU busy | 32% | 61% |
 | Dropped frames | 0 | 0 |
 
-- Those are with the car free to turn right round, which made the road code do more. A deliberate
-  spin off the road on a hilly, tilted course reached 96% of the frame, still with no drops.
+- Wild driving on the hilly, tilted course (`tools/slide_test.sh 4`) dropped 1 frame in about
+  1,100. The two flat-view courses tested the same way dropped none.
 - **What that leaves for the car:** about 6ms of sub CPU time on a flat road, but only about 2ms
   on a tilted one. The road code must get faster before step 4 (most of it is still C).
 - The sub CPU starts each frame while the main CPU is still copying the last one out of Word RAM.
@@ -252,8 +256,9 @@ should need three different techniques for the first three cars.
   28 pixels wide from behind. A bigger car needs a bigger buffer.
 - The plane is too narrow for a road that's close, wide and off to one side. Each such line keeps
   its visible edge exact and moves the unseen edge out of the way (`odd_line` in `sub.c`).
-- Looking within 4 degrees of straight across the road falls back to a plain band of road. It
-  lasts a few frames in a spin.
+- An earlier version drew the road from any angle, even side-on and backwards. It broke up near
+  the camera, so the camera limit replaced it (it's in git, commit 2ee1843, if ever needed).
+- Going more than 24m off the road puts the car back on it. That's a stand-in: it's abrupt.
 - The placeholder car is 65 pictures (every 2.8 degrees over half a turn, flipped for the other
   half), 100KB of Word RAM. The graphics chip needs some of that space in step 4.
 - A distant hairpin can show as a small mound, because each line can only show one slice of road.

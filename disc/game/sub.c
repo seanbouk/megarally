@@ -71,6 +71,16 @@ static void start(u16 cmd) {
     lap = 1; race = laptime = last = best = finished = 0;
 }
 
+#define VIEW_LIMIT 6372        /* 35 degrees */
+
+/* hold an angle inside the view limit; facing backwards it eases to 0, so there's no jump at 180 */
+static s16 limit(s16 a) {
+    s16 b = a < 0 ? (a == -32768 ? 32767 : -a) : a;
+    if (b > 16384) { b = (32767 - b) >> 1; if (b > VIEW_LIMIT) b = VIEW_LIMIT; }
+    else if (b > VIEW_LIMIT) b = VIEW_LIMIT;
+    return a < 0 ? -b : b;
+}
+
 static void step(u16 pad) {
     const Seg *s = &co->seg[seg];
     s16 want = 0, go = pad & P_B, stop = pad & P_A;
@@ -121,9 +131,10 @@ static void step(u16 pad) {
     px += vx >> 4; pz += vz >> 4;
 
     /* where are we along the course? */
+    s16 along = 0;
     for (u16 i = 0; i < 4; i++) {
         s16 dx = (px >> 5) - s->x, dz = (pz >> 5) - s->z, a = sn(s->head), b = cs(s->head);
-        s16 along = (muls(dx, a) + muls(dz, b)) >> 14;
+        along = (muls(dx, a) + muls(dz, b)) >> 14;
         lat = (muls(dx, b) - muls(dz, a)) >> 14;
         if (along >= SEGLEN) {
             if (++seg == co->n) {
@@ -149,14 +160,22 @@ static void step(u16 pad) {
         }
         s = &co->seg[seg];
     }
-    if (lat > 5120 || lat < -5120) {                             /* lost: back on the road */
+    if (lat > 3072 || lat < -3072) {                             /* lost: back on the road */
         px = s->x << 5; pz = s->z << 5; vx = vz = 0; speed = 0; heading = yaw = s->head;
     }
-    /* The camera looks where the car is going, leaning a little towards where it points (most when
-       it's side-on, not at all when it's backwards), and swings in late. */
+    /* The camera looks where the car is going, leaning a little towards where it points, and swings in
+       late. It never looks more than VIEW_LIMIT away from the way the course runs: past that, the
+       road near the camera doesn't fit the plane. The car itself can point anywhere. */
     u16 look = heading;
     if (sp > 160 && !(speed < 0 && sp < 700)) look = travel + (muls(sn(heading - travel), 5000) >> 14);
+    const Seg *t = seg + 1 == co->n ? co->seg : &co->seg[seg + 1];
+    s = &co->seg[seg];
+    u16 run = s->head + (s16)(muls(t->head - s->head, along) >> 9);
+    look = run + limit(look - run);
     yaw += (s16)(look - yaw) >> 4;
+    s16 off = yaw - run;
+    if (off > VIEW_LIMIT) yaw = run + VIEW_LIMIT;
+    if (off < -VIEW_LIMIT) yaw = run - VIEW_LIMIT;
     if (!finished) { race++; laptime++; }
 }
 
@@ -180,41 +199,26 @@ static Info inf;
 /* One line whose road is too wide or too far over for the plane as it stands. The plane is 512
    pixels wide and repeats, so work from what the 320-pixel screen can see: keep a visible edge
    exactly where it belongs, and move the unseen edge to wherever the plane needs it. */
-static void odd_line(s16 hx, s16 w, s16 *row, s16 *scroll) {
+static void odd_line(s16 hx, s16 w, s16 side, s16 *row, s16 *scroll) {
     s16 l = hx - w, r = hx + w;
     if (l <= -160 && r >= 160) { *row = 127; *scroll = 0; return; }     /* nothing but road */
-    /* leave room beyond the road itself: its painted edge and sand reach out another 5/8 of its width */
+    /* leave room beyond the road itself: its painted edge and sand reach out another 5/8 of its
+       width, or 1/8 with grass on both sides */
     if (l >= 160) { if (w > OFF_W) w = OFF_W; l = OFF_X; r = l + 2 * w; }       /* road off to the right */
     else if (r <= -160) { if (w > OFF_W) w = OFF_W; r = -OFF_X; l = r - 2 * w; }        /* off to the left */
     else if (l > -160 && r > 160) {                                     /* left edge in view */
-        s16 most = ((352 - l) * 3) >> 3;
+        s16 most = muls(352 - l, side ? 12 : 15) >> 5;
         if (w > most) r = l + 2 * most;
     } else if (l <= -160) {                                             /* right edge in view */
-        s16 most = ((352 + r) * 3) >> 3;
+        s16 most = muls(352 + r, side ? 12 : 15) >> 5;
         if (w > most) l = r - 2 * most;
     }
     *row = rowtab[(r - l) >> 1]; *scroll = (l + r) >> 1;
 }
 
-static u16 band_shift;       /* side-on, each piece is a line or two deep: use broader bands */
 static u16 set_of(u16 k) {
     u16 side = val[T_SIDE] ? val[T_SIDE] - 1 : co->seg[k].side;
-    return (side << 8) | (((k >> band_shift) & 1) << 7);
-}
-
-/* looking straight across the road: a band of nothing but road, with roadside before and beyond */
-static void crossing(s16 turn, s16 x, s16 z, s16 a, s16 hor, s16 up, s16 bottom) {
-    s16 sa = sn(a), t = divs((s32)-x << 7, sa >> 7);                    /* along the road to the view's middle */
-    s16 zc = z + (s16)(muls(t, cs(a)) >> 14), z0 = zc - 512, z1 = zc + 512, y0 = bottom, y1 = VIEW_TOP;
-    s16 far = (hor >> 4) + 7;
-    if (z0 >= NEAR) y0 = (hor + (s16)(muls(up, divu((u32)FOCAL * 128 * 256, z0)) >> 11)) >> 4;
-    if (z1 >= NEAR) y1 = (hor + (s16)(muls(up, divu((u32)FOCAL * 128 * 256, z1)) >> 11)) >> 4;
-    else y1 = bottom;
-    u16 set = set_of(seg) & 0x100;
-    for (s16 y = VIEW_TOP; y < bottom; y++) {
-        lvs[y] = (y < far ? 0 : y >= y1 && y < y0 ? set + 127 : set + 19) - y;
-        lhs[y * 2] = turn; lhs[y * 2 + 1] = 175 + 19 - 96;
-    }
+    return (side << 8) | ((k & 1) << 7);
 }
 
 static void road(void) {
@@ -228,19 +232,8 @@ static void road(void) {
     u16 set = 0, have = 0;
     s16 turn = -(s16)(mulu(yaw, 1536) >> 16);                    /* the backdrop slides with the view */
 
-    /* which way along the course are we looking, and how squarely? */
-    s16 a = co->seg[seg].head - (s16)yaw, turned = a < 0 ? -a : a;
-    u16 back = (u16)turned > 16384, askew = back ? 32768 - (u16)turned : turned;
-    if (askew > 15700) {                                         /* within 4 degrees of straight across */
-        const Seg *s = &co->seg[seg];
-        s16 dx = s->x - cx, dz = s->z - cz;
-        crossing(turn, (muls(dx, cy) - muls(dz, sy)) >> 14, (muls(dx, sy) + muls(dz, cy)) >> 14, a, hor, eye - seg_y(s), bottom);
-        goto backdrop;
-    }
-    band_shift = askew > 13500 ? 2 : 0;
-    s16 behind = askew < 6000 ? 5 : askew < 11000 ? 8 : 14, k = back ? seg + behind : seg - behind;
+    s16 k = seg - 5;
     if (k < 0) k += co->n;
-    if (k >= (s16)co->n) k -= co->n;
 
     for (u16 i = 0; i < DRAW; i++) {
         const Seg *s = &co->seg[k];
@@ -275,7 +268,8 @@ static void road(void) {
                 s32 ax = ((s32)psx << 12) + (muls(ddx, t) << 2), ar = ((s32)pw << 12) + (muls(dr, t) << 2);
                 s16 *v = &lvs[y], *hh = &lhs[y * 2];
                 s16 r0 = ar >> 16, r1 = (ar + (muls(n - 1, dr) << 6)) >> 16, x0 = ax >> 16, x1 = (ax + (muls(n - 1, ddx) << 6)) >> 16;
-                s16 m0 = r0 + (r0 >> 1) + (r0 >> 3), m1 = r1 + (r1 >> 1) + (r1 >> 3);      /* with its edges */
+                s16 m0 = r0 + (r0 >> 3), m1 = r1 + (r1 >> 3);
+                if (set & 0x100) { m0 += r0 >> 1; m1 += r1 >> 1; }      /* with its edges */
                 if (r0 >= 2 && r1 >= 2 && r0 <= 204 && r1 <= 204 && x0 + m0 < 352 && x1 + m1 < 352 && x0 - m0 > -352 && x1 - m1 > -352) {
                 normal:;
                     Lines ln = { ax - (96L << 16), ar, dx32, dr32, v, hh, rowtab, turn, base, n - 1 };
@@ -291,7 +285,7 @@ static void road(void) {
                     goto normal;
                 } else for (; n > 0; n--) {
                     s16 row, hx, wide = ar >> 16;
-                    odd_line(ax >> 16, wide < 2 ? 2 : wide, &row, &hx);
+                    odd_line(ax >> 16, wide < 2 ? 2 : wide, set & 0x100, &row, &hx);
                     *--v = base + row; base++;
                     *--hh = hx - 96; *--hh = turn;
                     ax += dx32; ar += dr32;
@@ -303,13 +297,12 @@ static void road(void) {
         } else if (have && y < bottom) break;                    /* the road doubles back */
         s16 hop = i > 36 ? 4 : i > 20 ? 2 : 1;                   /* far off, fewer pieces will do */
         i += hop - 1;
-        if (back) { k -= hop; if (k < 0) k += co->n; set = set_of(k); }
-        else { set = set_of(k); k += hop; if (k >= (s16)co->n) k -= co->n; }
+        set = set_of(k);
+        k += hop; if (k >= (s16)co->n) k -= co->n;
     }
     s16 lasthx = y < bottom ? lhs[y * 2 + 1] : 0, *v = &lvs[y], *h = &lhs[y * 2];
     for (; y > VIEW_TOP; ) { y--; *--v = -y; *--h = lasthx; *--h = turn; }   /* sky: the see-through rows */
 
-backdrop:
     /* the backdrop's horizon is at row 256 of its plane */
     inf.sky[0] = 256 - (hor >> 4);
 }
