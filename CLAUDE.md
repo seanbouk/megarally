@@ -20,13 +20,13 @@ hardware.
 - `disc/` is a working boot template (both CPUs, Word RAM handoff, counters). `run.bat`
   builds it and opens RetroArch. Checked: it builds and boots in Genesis Plus GX.
 - `harness/` runs 68000 routines on a cycle-exact core (Moira); `kernels/example.s` works.
-- Next: the floor-layer experiments (design.md, "Where to start").
+- Next: the arcade grid and floor experiments, straight on disc (design.md, "Where to start").
 
 ## Rules
 - **Measure before believing.** In Ascent every speed estimate was 4-5x optimistic until it
   was measured, on the harness or on a disc. Label every figure as measured (and where:
   harness, emulator, hardware) or estimated.
-- **Targets:** 60fps goal, 30 acceptable. Two-player mode is required, but not at the expense
+- **Targets:** PAL only, 50fps goal, 25 acceptable. Two-player mode is required, but not at the expense
   of one player.
 - **References for feel only:** Sega Rally, Art of Rally, Outrun, Batman Returns. No assets,
   names, logos or levels from them. Sean makes all art and sound (Blender renders are fine

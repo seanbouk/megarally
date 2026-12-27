@@ -22,8 +22,8 @@ came from; people who don't should just think of Sega Rally.
   many angles are cheap), swapped in as needed.
 - **Lots of effects, probably one per level,** plus a lot of play with the palette and with
   how the ground feels against the car.
-- **Frame rate:** 60fps is the goal, 30 acceptable. Performance matters. Sean has asked to be
-  pushed back on (see "Pushback" below).
+- **Frame rate:** PAL only, 50fps target (Sean's call, 27 December), 25 acceptable. Performance
+  matters. Sean has asked to be pushed back on (see "Pushback" below).
 - **Two players** is required, but not at the expense of one player.
 
 ## Sean's calls so far
@@ -35,7 +35,7 @@ From the first chat:
   opens like a zip, wider further up the course. The canopy stretches a little vertically as
   it nears the camera.
 - Cornering has to feel 3D.
-- If cars are polygons, they are always polygons. Boxy is fine.
+- The player's car is always the same 3D model, never swapped for another method. Boxy is fine.
 - The cars are a personal collection, not an accurate series (`docs/cars.md`). First three:
   037, Quattro, Metro 6R4.
 
@@ -54,6 +54,18 @@ From 27 December:
     beams overlap
   - a dusty stage where the car kicks dust up, or a wet one where it splashes
   - maybe a car reflection on a stage that runs past fjords
+- **Arcade mode is the one-player game:** a grid of cars against courses, where the player
+  tries to get gold with every combination. Build it early, because it doubles as the debug
+  launcher. A championship (seasons, leagues, upgrades) might come later, then some sort of
+  two-player.
+- **You get gold by winning.** There are CPU rivals, met one at a time on a sort of schedule as
+  long as you keep overtaking, like Sega Rally (see "Rivals" below).
+- **Cars are printed paper craft:** flat panels with a picture on each (windows, lights, livery),
+  not flat-coloured polygons. This was always the intention. The pieces are two sides, back, boot top, rear window, roof, windscreen,
+  bonnet, grille, underside, and four wheels that spin. That's 14 pieces, of which about 8
+  normally show (one side, back, boot, rear window, roof, bonnet, two wheels).
+- **No browser sandbox.** Experiments go straight onto a disc, launched with `run.bat`.
+- **Handling comes before the top layer.**
 - **Two-player mode can be track only** (no canopy/top layer plane), if that's what the
   window-masked vertical split needs. Sean finds that acceptable (27 December).
 - **Two-player options,** in order of preference: vertical split (seeing far matters more
@@ -119,26 +131,47 @@ front/rear drive split, grip per surface, throttle lag. Good test: the same grav
 should need three different techniques for the first three cars.
 
 ## Drawing the cars
-- Preferred (first chat): real flat-shaded polygons, around 30 per car, drawn by the Mega CD's
-  68000 into a 64x64 buffer. Full yaw, pitch and roll, including rollovers.
-  Estimate from Ascent's measured unit costs (not measured for a car): projection about 930
-  cycles a vertex, polygon edge setup about 780 cycles, about 62 a span, about 14 a pixel. A
-  64x64 car with about 15 visible faces comes to roughly 100-150k cycles, 8-12ms on the sub
-  CPU. That's one car at 60fps or two at 30 on paper. Time it on the harness first.
-- Also possible: about six textured quads, skewed into place by the graphics chip. Ascent
-  proved the chip's transparent-surround and underwrite tricks (`docs/lessons-from-ascent.md`).
+- A printed paper-craft car: 10 body panels and 4 wheels, about 8 visible at once. Each panel is
+  a small picture that the graphics chip skews into place in a 64x64 buffer, with full yaw,
+  pitch and roll, including rollovers. A wheel spins by rotating its picture.
+- The chip draws affine lines, which suits flat panels this small. Ascent proved the
+  transparent-surround and underwrite tricks (`docs/lessons-from-ascent.md`). It needs 2M Word
+  RAM. The sub CPU works out the panel corners and the chip's line tables.
+- Cost unknown, so measure it early (step 2). Budget for the player plus one rival.
 - Fallback: Blender renders at many headings and pitches, streamed from the CD.
 
+## Rivals
+- **Sega Rally, for comparison:** three stages in a row, each starting in the position you
+  finished the last, with checkpoints against a time limit. One source says first place can't be
+  reached on the first stage. How it paces its cars wasn't found. Our grid squares are single
+  races, so each must be winnable on its own.
+- **Suggested:** the player starts last, with rivals already spread out along the course. Each
+  rival is just a distance, a sideways offset and a pace until it's near enough to draw.
+- Rivals keep their order and stay further apart than the player can see, so at most one is
+  drawn. Drive well and they arrive on a schedule; drive badly and they pull away or re-pass.
+- Fixed paces, no rubber banding at first. The leader's pace then sets how hard gold is, and
+  can be tuned for each car and course pair.
+- Agreed 27 December: eight cars to start with, then judge by feel. It's close to Wipeout's
+  system (spaced-out overtaking), but strictly one rival at a time. Wipeout's front-runners
+  also get a very fast start, so the grid looks like a real race before it spreads out.
+- Suggested, not settled: silver for second, bronze for third.
+
+## Screen layout and timers
+- Race time and lap time are always on screen (Sean's call: racing games are sports games, and
+  sports need stats). So courses are circuits with laps. Whether there's also a countdown clock
+  with checkpoints is still open.
+- Of the 28 tile rows: 2 blank at the top, 2 for the timers, 22 for the view, 2 blank at the
+  bottom. The blank rows are switched off, which adds 32 lines of fast VRAM copying per frame.
+
 ## Pushback and open questions (from the Claude that set this folder up)
-1. **60fps is plausible for the Mega Drive side, and the budget is DMA, not CPU.** At 60fps
-   NTSC there's roughly 7KB of vblank DMA a frame (PAL more, and blanking unused border lines
-   adds more). Scroll tables, sprite table and palette changes eat into it, leaving perhaps
-   4-5KB for swapped tiles: about two 64x64 car frames (2KB each) and a little trackside art
-   per frame. Every "swap the asset as it gets closer" idea draws on that one budget. 30fps
-   doubles it. Measure the real number on a disc early.
+1. **50fps is plausible for the Mega Drive side, and the budget is DMA, not CPU.** Ascent
+   measured about 10.9KB in one PAL vblank in H32 (emulator); H40 should manage about 13KB
+   (estimate, scaled by line rate). Scroll tables, sprite table and palette changes take about
+   1.5KB. A 64x64 car frame is 2KB. Every "swap the asset as it gets closer" idea draws on
+   that one budget. Measure the real number on a disc early.
 2. **Per-scanline vertical scroll costs the main CPU a line interrupt on every line** (the
    hardware has no per-line vertical scroll table). That's the floor technique's tax: roughly
-   100+ cycles each on a 128k-cycle frame at 60fps, and it has to coexist with vblank DMA.
+   100+ cycles each (estimate) on a 152k-cycle frame at 50fps, and it has to coexist with vblank DMA.
    Let the sub CPU compute the scroll tables and hand them over; the main CPU just plays them.
 3. **Vertical split-screen: one plane per player, masked by the window.** Horizontal scroll is
    per line (or per 8-pixel row) across the whole screen width, so one plane can't curve its
@@ -152,8 +185,8 @@ should need three different techniques for the first three cars.
    same map while both cars are within the course span it holds (separate maps once they're
    further apart). Costs: no plane is left for the canopy/top layer in two-player mode (use
    sprites, or stages without it), and both halves share the per-line sprite limit (20
-   sprites, 320 sprite pixels a line in H40). Tilt still works per player (column mode is per
-   plane). The window behaviour is from memory: test it on a disc early. Horizontal split
+   sprites, 320 sprite pixels a line in H40). Column mode is one setting shared by both planes (only the scroll
+   values are separate), so tilt would put both players in column mode together: test it. The window behaviour is from memory: test it on a disc early. Horizontal split
    (each half owns its lines) and chase mode remain the simpler fallbacks.
 4. **"Massive cartridge" is per stage, not random access.** RAM holds about 830KB at once
    (program RAM 512KB, Word RAM 256KB, main RAM 64KB) plus 64KB VRAM and 64KB PCM RAM. The CD
@@ -170,23 +203,28 @@ should need three different techniques for the first three cars.
    CRAM writes mid-screen can show dots on real hardware. "Particles" fit as sprites or a
    scrolling noise layer.
 7. **Reflection:** a vertically flipped car sprite with a darker palette is nearly free.
-8. **NTSC or PAL?** 60fps implies NTSC (PAL tops out at 50). Sean's console and MegaSD are
-   PAL. EU/PAL is the build default for now.
+8. **PAL only, 50Hz** (settled 27 December). Sean's console isn't switched.
 9. **Real car names:** fine in a free fan game, but keep liveries original and avoid
    manufacturer logos.
+10. **VRAM limits roadside variety (estimate).** One full set of road widths, 512 pixels wide
+    and 128 rows, is about 32KB of tiles, or 16KB if mirrored, out of 64KB. A 512-pixel-tall
+    plane holds about four sets, and light/dark speed bands use two. So expect about two
+    roadside looks at once, with more swapped in gradually.
+11. **Tilt is the expensive effect.** 20 column values don't fit between lines, so a tilted road
+    updates every second line at best and may tear. It may have to be kept to certain corners.
+12. **Difficulty belongs to each car and course pair,** not to the course, or the wrong car for
+    a surface can never win gold. The leader's pace is the number to tune.
 
-## Where to start (Sean's order)
-1. Floor-layer experiments: hills and crests by row picking, banks by column tilt at different
-   amounts along a track, Outrun-style changes of what's either side of the road. Find the
-   tilt limit by eye.
-2. Top-layer experiments: canopy and its unzip, sparse pines, buildings from angle sets.
-3. Handling: 037 and long Quattro on the same gravel corner; then the Metro.
-4. Car drawing: time a 30-polygon car on the harness, then on disc.
-5. Stage effects, one at a time.
-6. Two-player modes: test the window-masked vertical split early, since it decides
-   whether the top layer can be a plane in every stage or only in one-player stages.
-
-A JS sandbox that strictly models the VDP (two planes, per-line hscroll, per-column vscroll,
-line interrupts, priorities, shadow/highlight, 4x16 palettes) makes experiments fast, but
-everything that looks good must then be proven on a disc in the emulator: Ascent's lesson was
-that estimates were 4-5x optimistic until measured.
+## Where to start (agreed order, 27 December)
+Everything runs on a disc from the start, launched with `run.bat`.
+1. Arcade grid and floor: a plain cars x courses grid that starts any pair, with test courses
+   for hills, tilt and roadsides. Pad controls change the settings live, and an on-screen
+   readout shows the cost. Find the tilt limit by eye.
+2. Measurements on the same disc: line interrupt cost, DMA per frame, the window-masked
+   two-player split, and the graphics chip drawing 8 printed panels, for one car and for two.
+3. Handling and rivals: 037 and long Quattro on the same gravel corner; then the Metro. CPU
+   rivals to overtake, finishing positions, medals, and saving to the Mega CD's backup RAM.
+4. Printed paper-craft car: the full model with spinning wheels, for player and rivals.
+5. Top layer: canopy and its unzip, sparse pines, buildings from angle sets.
+6. One finished stage with one effect and sound, then more stages and cars.
+7. Later: two-player, and maybe a championship.

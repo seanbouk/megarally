@@ -58,10 +58,10 @@ Costs and catches:
 ## Still to find out
 
 - How Batman Returns really draws its road. No technical breakdown turned up. Check an emulator's VRAM viewer: if the road tiles change every frame, the chip is drawing them.
-- How long a 30-polygon car takes on the Mega CD's 68000.
+- How long the graphics chip takes to draw the printed paper-craft car (about 8 visible panels),
+  and two of them.
 - Whether several skewed quads can be layered into one buffer with transparency, and at what cost.
 - How the four 16-colour palettes get split between track, canopy, car and HUD.
-- NTSC, PAL or both, and the target frame rate.
 
 ## Sources
 
@@ -83,7 +83,7 @@ None are from hardware yet. Full write-up: `docs/lessons-from-ascent.md`.
   dropped. Start the source 2 bytes in and write the first word by hand.
 - **1M mode cell image:** main CPU 0x220000-0x22FFFF reads the sub CPU's linear 4bpp bitmap
   (256-byte pitch, high nibble = left pixel, at sub 0x0C0000) as VDP tiles, column-major, 32
-  tiles to a column. Good for sub-CPU-drawn sprites (the polygon car).
+  tiles to a column. Good for sub-CPU-drawn sprites (not the printed car, which needs 2M mode).
 - **1M bank swap:** the sub CPU writes MODE=1 plus RET; DMNA clears when the swap completes.
 - **2M handshake:** main sets DMNA and waits for it to read 1 to give Word RAM to the sub CPU;
   the sub CPU sets RET to give it back; the main CPU waits for RET=1.
