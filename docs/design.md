@@ -80,6 +80,11 @@ From 27 December:
 - **The camera's direction is limited, the car's isn't** (Sean's call): the camera stays within 35
   degrees of the way the course runs. Past that the near road doesn't fit the plane and breaks up.
   What matters is that the car moves like 3D.
+- **Leftover jank is solved by level design** (Sean's call): it only shows when a turn is too tight
+  or the car gets too far from the course. So course rules: avoid very tight bends, or hide where
+  they turn away (a crest, trees, buildings), and keep the car near the road with barriers, banks
+  or scenery. The test courses' tightest bends are 27m radius on the rings and 13-14m on ROADSIDE
+  and MIX. The exact limit isn't settled.
 - Each tilted course picks its own amount, and can have its artwork adjusted to suit.
 - Camera height is probably 12 (6m). Sean suggests offering it in an options screen.
 - Later: the front wheels should visibly turn when steering (with the paper-craft car, step 4).

@@ -14,6 +14,8 @@ hardware.
 - `docs/lessons-from-ascent.md`: what the previous Mega CD spike (a Descent demake) measured.
 - `docs/cars.md`: the car collection and how each should drive.
 - `docs/dev-setup.md`: build, run and test.
+- `docs/how-it-works.md`: how the code, memory and frame timing are arranged, how to test it, and
+  step 2 in detail.
 
 ## State (27 December 2026)
 - Step 1 of the plan is built: `run.bat` boots to the arcade grid (3 cars x 5 test courses),
@@ -25,6 +27,8 @@ hardware.
 - `tools/cost.sh` measures every course headless with the autopilot. Run it after any change to
   the road or tilt code.
 - `harness/` runs 68000 routines on a cycle-exact core (Moira); `kernels/example.s` works.
+- Step 1 is accepted: Sean is happy with the look of the road, cornering and free turning. Game
+  feel waits for step 3.
 - Next: step 2 (design.md, "Where to start").
 
 ## Rules
