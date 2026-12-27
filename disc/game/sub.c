@@ -39,7 +39,15 @@ static ME u16 heading, yaw, spin;      /* car heading, camera yaw, wheels */
 static ME s16 steer, lat, along;        /* smoothed steering; distance from the centreline and along this piece, 1/128 m */
 static ME s16 speed;             /* forward, 1/4096 m per step */
 static ME s16 cam_y, ground, slope, tip, bank_now;      /* slope: smoothed; tip: right here */
+static ME s32 high, floor_y, climb;     /* the car's height and the ground's, 1/65536 m; its speed upwards, per step */
+static ME s16 nose, dive, dive_v, hang, hang_v;        /* uphill angle (as tip); body's own pitch on its springs; wheels below the body, 1/256 m */
+static ME u16 flying;
 static ME u16 lap, race, laptime, last, best, finished;
+#ifdef OPEN_FIELD
+static u16 open_field;
+#else
+#define open_field 0
+#endif
 static u16 who, split_on, show;                  /* whose car the above is */
 static u16 tun = T_CAM;
 static u16 val[T_COUNT] = { 12, 4, 5, 0, 1, 0 };      /* 6.0m, 100%, 1.25px a column, course's own, no rival, off */
@@ -71,6 +79,7 @@ static __attribute__((noinline)) void start(u16 cmd) {
     seg = 0; px = s->x << 5; pz = s->z << 5;
     vx = vz = 0; heading = yaw = s->head; steer = lat = speed = along = tip = 0; spin = 0;
     cam_y = ground = seg_y(s); slope = 0; bank_now = 0;
+    high = floor_y = (s32)ground << 9; climb = 0; nose = dive = dive_v = hang = hang_v = 0; flying = 0;
     lap = 1; race = laptime = last = best = finished = 0;
 }
 
@@ -82,6 +91,38 @@ static s16 limit(s16 a) {
     if (b > 16384) { b = (32767 - b) >> 1; if (b > VIEW_LIMIT) b = VIEW_LIMIT; }
     else if (b > VIEW_LIMIT) b = VIEW_LIMIT;
     return a < 0 ? -b : b;
+}
+
+#define BRAKE   260            /* 1/65536 m per step per step: 10 m/s2 */
+#define GRAVITY 200            /* the same; the real one is 257 */
+#define DROOP   56             /* how far the wheels hang down in the air, 1/256 m */
+
+/* The car's height, and its body on the springs. It simply falls, and the ground pushes it up, so it
+   leaves the road by itself wherever that drops away fast enough. */
+static void springs(s16 push) {
+    s32 rise = floor_y - high;                                   /* what the ground did under a car that's on it */
+    climb -= GRAVITY; high += climb;
+    s16 target = 0;
+    if (high <= floor_y) {
+        if (flying) {                                            /* landing squashes the springs */
+            s32 hit = rise - climb; 
+            hang_v = -(hit > 4000 ? 16 : hit >> 8);
+        }
+        high = floor_y; climb = rise; flying = 0;
+        nose += (tip - nose) >> 2;
+    } else {
+        s16 up = (high - floor_y) >> 8;                          /* 1/256 m */
+        if (up > 14) flying = 1;                                 /* less than 5cm isn't a jump */
+        if (nose > -50) nose--;                                  /* it tips forwards slowly */
+        target = up > DROOP ? DROOP : up;
+        push = 0;
+    }
+    if (push > 400) push = 400;
+    if (push < -260) push = -260;                                /* any further and the front wheels poke through the bonnet */
+    dive_v += (muls(push, 5) >> 4) - (dive >> 3) - (dive_v >> 2); dive += dive_v;
+    if (flying) { hang += (target - hang) >> 1; hang_v = 0; }
+    else { hang_v += ((target - hang) >> 2) - (hang_v >> 2); hang += hang_v; }
+    if (hang < -20) { hang = -20; hang_v = 0; }
 }
 
 static __attribute__((noinline)) void step(u16 pad) {
@@ -109,28 +150,40 @@ static __attribute__((noinline)) void step(u16 pad) {
     s16 slip = heading - travel;
     if (!want && sp > 400 && slip < 16384 && slip > -16384) heading -= slip >> 6;      /* hands off: it straightens */
 
-    /* turn rate rises quickly with speed, then eases off; it works at any angle of slide */
-    s16 eff = sp < 800 ? sp : 800 - ((sp - 800) >> 3);
+    /* The faster it goes, the slower it turns, so slowing down is how to get round a tight bend.
+       Braking turns it a quarter harder than that, and gives the tyres more grip. */
+    s16 eff = sp < 640 ? sp + (sp >> 1) : sp < 3200 ? 960 - ((sp - 640) >> 2) : 320;
+    s16 grip = cars[car].grip;
+    if (stop && speed > 0) { eff += eff >> 2; grip += grip >> 1; }
     heading += (s16)(muls((s16)(muls(steer, cars[car].turn) >> 8), eff) >> 10);
 
-    s16 sh = sn(heading), ch = cs(heading);
-    s32 f = (muls(wx, sh) + muls(wz, ch)) >> 10;                 /* 1/65536 m per step */
-    s32 l = (muls(wx, ch) - muls(wz, sh)) >> 10;
-    s32 drag = l >> 4;                                           /* tyres push back, up to their grip */
-    if (drag > cars[car].grip) drag = cars[car].grip;
-    if (drag < -cars[car].grip) drag = -cars[car].grip;
-    l -= drag;
-    s16 fs = f >> 4;
-    if (go) f += cars[car].power;
-    if (stop) f -= fs > -400 ? 36 << 4 : 0;
-    f -= (muls(fs, fs) >> 16) << (fs > 0 ? 0 : 1);               /* air drag sets the top speed */
-    f -= fs >> 6;
-    s16 al = lat < 0 ? -lat : lat;
-    if (al > 560) f -= fs >> 2;                                  /* off the road */
-    speed = f >> 4;
-    s16 ls = l >> 4;
-    vx = (muls(speed, sh) + muls(ls, ch)) >> 10;
-    vz = (muls(speed, ch) - muls(ls, sh)) >> 10;
+    s16 push = 0;                                                /* what the body leans against */
+    if (!flying) {                                               /* in the air nothing changes where it's going */
+        s16 sh = sn(heading), ch = cs(heading);
+        s32 f = (muls(wx, sh) + muls(wz, ch)) >> 10;             /* 1/65536 m per step */
+        s32 l = (muls(wx, ch) - muls(wz, sh)) >> 10;
+        s32 drag = l >> 4;                                       /* tyres push back, up to their grip */
+        if (drag > grip) drag = grip;
+        if (drag < -grip) drag = -grip;
+        l -= drag;
+        s16 fs = f >> 4, was = fs;
+        if (go) f += cars[car].power;
+        if (stop) {
+            if (fs > 0 && sp > 100) {                            /* against the way it's going, so a slide doesn't turn into a straight line */
+                s16 k = divu((u32)BRAKE << 8, sp);               /* share of the speed to lose, 1/4096 */
+                f -= muls(fs, k) >> 8; l -= muls(l >> 4, k) >> 8;
+            } else if (fs > -400) f -= 120;                      /* reverse */
+        }
+        f -= (muls(fs, fs) >> 16) << (fs > 0 ? 0 : 1);           /* air drag sets the top speed */
+        f -= fs >> 6;
+        s16 al = lat < 0 ? -lat : lat;
+        if (al > 560 && !open_field) f -= fs >> 2;               /* off the road */
+        speed = f >> 4;
+        push = f - ((s32)was << 4);
+        s16 ls = l >> 4;
+        vx = (muls(speed, sh) + muls(ls, ch)) >> 10;
+        vz = (muls(speed, ch) - muls(ls, sh)) >> 10;
+    }
     px += vx >> 4; pz += vz >> 4;
 
     /* where are we along the course? */
@@ -154,6 +207,7 @@ static __attribute__((noinline)) void step(u16 pad) {
             /* ground height, slope and bank under the car */
             const Seg *t = seg + 1 == co->n ? co->seg : s + 1;
             s16 y0 = seg_y(s), y = y0 + (muls(seg_y(t) - y0, along) >> 9);
+            floor_y = ((s32)y0 << 9) + muls(seg_y(t) - y0, along);
             ground = y; cam_y += (y - cam_y) >> 2;
             u16 k = seg + 5; if (k >= co->n) k -= co->n;
             slope += (((seg_y(&co->seg[k]) - y0) >> 1) - slope) >> 3;
@@ -163,8 +217,9 @@ static __attribute__((noinline)) void step(u16 pad) {
         }
         s = &co->seg[seg];
     }
-    if (lat > 3072 || lat < -3072) {                             /* lost: back on the road */
+    if (!open_field && (lat > 3072 || lat < -3072)) {                             /* lost: back on the road */
         px = s->x << 5; pz = s->z << 5; vx = vz = 0; speed = 0; heading = yaw = s->head;
+        high = (s32)seg_y(s) << 9; climb = 0;
     }
     /* The camera looks where the car is going, leaning a little towards where it points, and swings in
        late. It never looks more than VIEW_LIMIT away from the way the course runs: past that, the
@@ -180,6 +235,7 @@ static __attribute__((noinline)) void step(u16 pad) {
     if (off > VIEW_LIMIT) yaw = run + VIEW_LIMIT;
     if (off < -VIEW_LIMIT) yaw = run - VIEW_LIMIT;
     spin += speed * 8;                                           /* a turn every 2.07m */
+    springs(push);
     if (!finished) { race++; laptime++; }
 }
 
@@ -335,33 +391,78 @@ static u16 mark;
 static u16 lapse(void) { u16 now = STOPWATCH & 0xFFF, d = (now - mark) & 0xFFF; mark = now; return d; }
 
 /* ---- the cars */
-static Pose pose[2];
-static u16 draw_these, ticks_cars;
-u16 drawn;                        /* bit 0: first buffer, bit 1: second */
+static Pose pose[2], held[2];       /* where they are now; what each picture being drawn shows */
+static u16 draw_these, ticks_cars;  /* bit 0: our car, bit 1: the rival */
+static u16 parts[2], shades, done;  /* this frame: parts of each car to draw, shadows, pictures finished */
+static u16 part_ticks[2][2] = { { 100, 100 }, { 100, 100 } };
+u16 drawn;
 
 /* called often while the road is worked out: draw the cars as soon as Word RAM is ours. The chip then
    works in Word RAM while the road carries on in our own memory, so neither slows the other. */
 void cars_when_ready(void) {
     if (drawn || !(MEMMODE & 2)) return;
-    u16 t = STOPWATCH;
+    u16 t = STOPWATCH, t0 = t;
     drawn = 1;
     chip_begin();
-    for (u16 i = 0; i < 2; i++) if (draw_these >> i & 1) draw_car(&pose[i], i);
-    ticks_cars += (STOPWATCH - t) & 0xFFF;
+    for (u16 i = 0; i < 2; i++) if (shades >> i & 1) draw_shadow(&pose[i], i);
+    t = STOPWATCH;
+    for (u16 i = 0; i < 2; i++) if (parts[i]) {
+        if (parts[i] & 1) held[i] = pose[i];
+        draw_car(&held[i], i, parts[i]);
+        u16 now = STOPWATCH, d = (now - t) & 0xFFF;
+        t = now;
+        if (parts[i] == 3) part_ticks[i][0] = part_ticks[i][1] = (d >> 1) + 4;
+        else part_ticks[i][parts[i] - 1] = d;
+    }
+    ticks_cars = (t - t0) & 0xFFF;
 }
 
+/* Share out the time that's left, going by how long things took last frame. Cars' pictures are drawn
+   in two parts, over two frames when it's tight; until one is finished the car moves with its old one. */
+#define BUDGET 592             /* 1/651 of a frame */
+#define SHADE_TICKS 23
+#define TILT_TICKS 180         /* the tilt tables and the longer road, which start suddenly */
+static void afford(const Info *f) {
+    static u8 half[2], late[2], turn;                            /* half: its first part is done */
+    u16 tilted = bank_now && tilt_set(), any = 0;
+    u16 spent = f->ticks_sim + f->ticks_road + (tilted && f->ticks_tilt < TILT_TICKS ? TILT_TICKS : f->ticks_tilt);
+    parts[0] = parts[1] = shades = done = 0;
+    for (u16 i = 0; i < 2; i++) if (!(draw_these >> i & 1)) half[i] = late[i] = 0;
+    for (u16 tries = 0; tries < 2; tries++) {
+        u16 c = turn;
+        if (!(draw_these >> c & 1)) { turn ^= 1; continue; }
+        while (!(done >> c & 1)) {
+            u16 cost = part_ticks[c][half[c]];
+            if (any && spent + cost > BUDGET) goto shadows;
+            if (half[c] && tilted && done) goto shadows;         /* the main CPU has time to copy only one */
+            any = 1; spent += cost; parts[c] |= 1 << half[c];
+            if (half[c]) done |= 1 << c;
+            half[c] ^= 1;
+        }
+        turn ^= 1;
+    }
+shadows:
+    for (u16 c = 0; c < 2; c++) if (draw_these >> c & 1) {
+        if (spent + SHADE_TICKS <= BUDGET || late[c] > 2) { shades |= 1 << c; spent += SHADE_TICKS; late[c] = 0; }
+        else late[c]++;
+    }
+}
+
+#define CAR_SIZE 3776          /* 14.75 pixels a metre at 16m, so it just fits its 64 pixels side on */
 static u16 rival_t;
 static s16 lean(void) { return tilt_set() ? muls(muls(bank_now >> 4, tilt_set()), 5) >> 1 : 0; }     /* the view's tilt, as an angle */
 static void my_car(u16 b, s16 x) {
     Pose *p = &pose[b];
     s16 cam = val[T_CAM];
     p->yaw = heading - yaw; p->cam = atantab[cam << 3];          /* height over 16m */
-    p->pitch = muls(tip, 20) - muls(slope, 8);                /* against the camera's own slope */
+    p->pitch = muls(nose, 20) - muls(slope, 8);               /* against the camera's own slope */
     p->roll = lean();
-    p->spin = spin; p->steer = steer * 20; p->size = 4096;
-    /* 16 pixels a metre at the car; its middle is 9 pixels above the ground */
+    p->spin = spin; p->steer = steer * 20; p->size = CAR_SIZE; p->dive = dive; p->hang = hang;
+    /* 16 pixels a metre at the car; its middle is 8 pixels above the ground */
     inf.car[b].x = x - 32;
-    inf.car[b].y = HORIZON + ((slope * 3) >> 4) + cam * 8 + ((cam_y - ground) >> 3) - 41;
+    s16 y = HORIZON + ((slope * 3) >> 4) + cam * 8 + ((cam_y - ground) >> 3);
+    inf.car[b].shade_y = y - 16;
+    inf.car[b].y = y - 40 - (s16)((high - floor_y) >> 12) - (hang < 0 ? hang >> 4 : 0);
     inf.car[b].show = 1;
     draw_these |= 1 << b;
 }
@@ -391,8 +492,8 @@ static void rival(void) {
     p->cam = direction(eye - h, z);
     p->pitch = muls(height[t - co->seg] - height[k], 20) - muls(slope, 8);
     p->roll = lean();
-    p->spin = rival_t * 3000; p->steer = 0; p->size = sc;
-    inf.car[1].x = sx - 32; inf.car[1].y = y - 32 - (muls(sc, 9) >> 12);
+    p->spin = rival_t * 3000; p->steer = 0; p->size = sc - (muls(sc, 5) >> 6);
+    inf.car[1].x = sx - 32; inf.car[1].y = y - 32 - (sc >> 9); inf.car[1].shade_y = y - 16;
     inf.car[1].show = 1;
     draw_these |= 2;
 }
@@ -413,8 +514,8 @@ static void turntable(u16 pad, u16 hit) {
     if (pad & P_B) c += 400;
     for (u16 i = 0; i < 2; i++) {
         Pose *p = &pose[i];
-        p->yaw = i ? -a : a; p->pitch = b; p->roll = c; p->cam = 3700; p->spin += 1500; p->steer = 0; p->size = 4096;
-        inf.car[i].x = (show_cars == 1 ? 160 : i ? 224 : 96) - 32; inf.car[i].y = 90;
+        p->yaw = i ? -a : a; p->pitch = b; p->roll = c; p->cam = 3700; p->spin += 1500; p->steer = 0; p->size = CAR_SIZE;
+        inf.car[i].x = (show_cars == 1 ? 160 : i ? 224 : 96) - 32; inf.car[i].y = 90; inf.car[i].shade_y = 114;
         inf.car[i].show = i < show_cars;
     }
     draw_these = show_cars == 1 ? 1 : 3;
@@ -461,7 +562,7 @@ int main(void) {
                 swap();
             }
         }
-        draw_these = drawn = 0; ticks_cars = 0;
+        draw_these = drawn = 0;
         if (show) turntable(pad, hit | (cmd & CMD_START));
         else if (pad & P_C) {                                         /* settings only while C is held */
             if (hit & P_RIGHT) tun = tun + 1 == T_COUNT ? 0 : tun + 1;
@@ -486,13 +587,15 @@ int main(void) {
             my_car(split_on ? who : 0, split_on ? 80 + who * 160 : 160);
             if (!split_on) { if (val[T_CARS] == 2) rival(); else inf.car[1].show = 0; }
         }
+        if (!split_on && !show) afford(f);
+        else { shades = done = draw_these; for (u16 i = 0; i < 2; i++) parts[i] = draw_these >> i & 1 ? 3 : 0; }
         f->ticks_sim = lapse();
         if (!show) road();
         f->ticks_road = lapse() - ticks_cars;
         while (!(MEMMODE & 2)) ;                                 /* now we need Word RAM */
         cars_when_ready();
         f->ticks_cars = ticks_cars;
-        f->car[0].fresh = draw_these & 1; f->car[1].fresh = draw_these >> 1;
+        for (u16 i = 0; i < 2; i++) f->car[i].fresh = (done >> i & 1) | (shades >> i & 1) << 1;
         lapse();
         tilt();
         if (!split_on) copy_hs(&FR->hs[VIEW_TOP * 2], &lhs[VIEW_TOP * 2]);

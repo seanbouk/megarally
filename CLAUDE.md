@@ -30,7 +30,8 @@ hardware.
 - Step 1 is accepted: Sean is happy with the look of the road, cornering and free turning. Game
   feel waits for step 3.
 - Step 2 is built: printed car in the race, stand-in rival, two-player split, copying test, results in
-  design.md ("Step 2 results"). Next: Sean's verdict, then step 3 (handling, rivals, medals, saving).
+  design.md ("Step 2 results"). Sean likes it; his changes to it (depth, braking, springs, jumps, shadow)
+  are in and waiting for a verdict. Next: step 3 (handling, rivals, medals, saving).
 
 ## Rules
 - **Measure before believing.** In Ascent every speed estimate was 4-5x optimistic until it

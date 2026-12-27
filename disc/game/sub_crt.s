@@ -56,13 +56,24 @@ tilt_column:
         move.l  4(%sp),%a1
         move.l  8(%sp),%a0
         move.w  14(%sp),%d1
+        movem.l %d2-%d7,-(%sp)
         .set    i, 0
-        .rept   88
-        move.w  (%a0)+,%d0
-        sub.w   %d1,%d0
-        move.w  %d0,i(%a1)
+        .macro  put r
+        sub.w   %d1,\r
+        move.w  \r,i(%a1)
         .set    i, i+40
+        .endm
+        .rept   12                      | seven at a time, which is quicker than one by one
+        movem.w (%a0)+,%d0/%d2-%d7
+        .irp    r, %d0,%d2,%d3,%d4,%d5,%d6,%d7
+        put     \r
         .endr
+        .endr
+        movem.w (%a0)+,%d0/%d2-%d4
+        .irp    r, %d0,%d2,%d3,%d4
+        put     \r
+        .endr
+        movem.l (%sp)+,%d2-%d7
         rts
 
 | void copy_vs(s16 *dst, const s16 *src): 176 words. copy_hs: 176 longs
@@ -82,7 +93,7 @@ copy_vs:
         .endr
         rts
 
-| ---- the graphics chip's job queue (paper.h). A job: map, start, offset, width, height, trace
+| ---- the graphics chip's job queue (paper.h). A job: map, buffer's height, start, offset, width, height, trace
         .globl  chip_done, chip_kick
 chip_done:                              | level 1 interrupt: a job has finished
         movem.l %a0-%a1,-(%sp)
@@ -97,7 +108,7 @@ chip_done:                              | level 1 interrupt: a job has finished
         movem.l (%sp)+,%a0-%a1
         rte
 launch: lea     0xFF805A,%a1
-        move.w  (%a0)+,(%a1)
+        move.l  (%a0)+,(%a1)
         move.l  (%a0)+,4(%a1)
         move.l  (%a0)+,8(%a1)
         move.w  (%a0)+,12(%a1)          | writing the trace address starts it
@@ -114,20 +125,48 @@ chip_kick:
 1:      move.w  (%sp)+,%sr
         rts
 
-| void clear_buf(void *end): 2KB
+| void clear_buf(void *end, u16 kb)
         .globl  clear_buf
 clear_buf:
         move.l  4(%sp),%a0
+        move.w  10(%sp),%d1
         movem.l %d2-%d7/%a2-%a6,-(%sp)
+        move.w  %d1,%a6
         moveq   #0,%d0
         .irp    r, %d1,%d2,%d3,%d4,%d5,%d6,%d7,%a1,%a2,%a3,%a4,%a5
         move.l  %d0,\r
         .endr
-        .rept   39                      | 13 longs each
+1:      .rept   19                      | 13 longs each
         movem.l %d0-%d7/%a1-%a5,-(%a0)
         .endr
-        movem.l %d0-%d4,-(%a0)
+        movem.l %d0-%d7/%a1,-(%a0)
+        subq.w  #1,%a6
+        cmpa.w  %d0,%a6
+        bne     1b
         movem.l (%sp)+,%d2-%d7/%a2-%a6
+        rts
+
+| void trace_curve(void *t, s32 *p, u16 n): p has 8 values, the last three being changes to the 3rd-5th
+        .globl  trace_curve
+trace_curve:
+        move.l  4(%sp),%a0
+        move.l  8(%sp),%a1
+        movem.l %d2-%d5/%a2-%a3,-(%sp)
+        move.w  38(%sp),%d5
+        subq.w  #1,%d5
+        movem.l 20(%a1),%a2-%a3
+        movem.l (%a1),%d0-%d4
+        move.l  28(%a1),%a1
+1:      move.l  %d0,(%a0)+
+        move.l  %d1,-2(%a0)
+        move.l  %d2,(%a0)+
+        add.l   %d3,%d0
+        add.l   %d4,%d1
+        add.l   %a2,%d2
+        add.l   %a3,%d3
+        add.l   %a1,%d4
+        dbra    %d5,1b
+        movem.l (%sp)+,%d2-%d5/%a2-%a3
         rts
 
 | void trace_lines(void *t, s32 *p, u16 n)

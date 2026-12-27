@@ -20,6 +20,7 @@
 /* CAR_TILE: two cars of 64 tiles, each running down 8 columns */
 #define MASK_TILE (CAR_TILE + 128)    /* 8 black tiles */
 #define CLEAR_TILE (MASK_TILE + 8)
+#define SHADE_TILE (CLEAR_TILE + 1)   /* the two cars' shadows, 32 tiles each */
 #define V_HS    0xA800
 #define V_SPR   0xAC00
 #define V_WIN   0xB000
@@ -111,7 +112,7 @@ static void grab_pals(void) { u32 len; const u8 *p = blob(7, &len); copy_longs(c
 /* ---- arcade grid */
 static void page(void) {            /* a blank text page */
     VCTRL = 0x8004; VCTRL = 0x8134;
-    VCTRL = 0x8F02; VCTRL = 0x8B03; VCTRL = 0x921C;
+    VCTRL = 0x8F02; VCTRL = 0x8B03; VCTRL = 0x921C; VCTRL = 0x8C81;
     VCTRL32 = VRAM((u32)V_SPR); VDATA32 = 0; VDATA32 = 0;
     clear_window();
 }
@@ -188,8 +189,16 @@ static void sprites(const Info *f) {
             *s++ = y + 32; *s++ = 3 << 8 | n++; *s++ = t + 4; *s++ = x;
         }
     }
+    for (u16 c = 0; c < 2; c++) if (f->car[c].show) for (u16 i = 0; i < 2; i++) {        /* the shadows, behind both */
+        *s++ = f->car[c].shade_y + 128; *s++ = 15 << 8 | n++; *s++ = 0xE000 + SHADE_TILE + c * 32 + i * 16; *s++ = f->car[c].x + 128 + i * 32;
+    }
     if (n == 1) { spr[0] = spr[1] = 0; s += 4; } else s[-3] &= 0xFF00;
     dma((u32)spr & 0xFFFFFF, V_SPR, s - spr);
+}
+
+static void picture(const u8 *from, u16 to, u16 words) {
+    dma((u32)from + 2, to, words);
+    VCTRL32 = VRAM((u32)to); VDATA = *(const u16 *)from;            /* the first word is stale on Word RAM DMA */
 }
 
 static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
@@ -197,6 +206,7 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
     const Frame *w = (const Frame *)WORDRAM;
     static Info info; const Info *f = &info;
     u16 first = 1, last_v;
+    VCTRL = 0x8C89;                                 /* shadow mode: colour 15 of palette 3 darkens what's behind a sprite */
     VCTRL = 0x8134; VCTRL = 0x9204;                 /* window: top 4 rows only */
     clear_window();
     u16 rival = sel_car == NCARS - 1 ? 0 : sel_car + 1;
@@ -227,11 +237,9 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
             else if (mode == M_TILT) copy_longs(vst_table, w->vst, TILT_N * 10);
             else copy_longs(vs_table, w->vs, VS_N / 2);
             dma((u32)w->hs + 2, V_HS, 448);         /* first word is stale on Word RAM DMA: line 0, unseen */
-            for (u16 c = 0; c < 2; c++) if (info.car[c].fresh) {
-                const u8 *b = WORDRAM + CARBUF + c * 2048;
-                u16 to = (CAR_TILE + c * 64) * 32;
-                dma((u32)b + 2, to, 1024);
-                VCTRL32 = VRAM((u32)to); VDATA = *(const u16 *)b;       /* stale here too */
+            for (u16 c = 0; c < 2; c++) {
+                if (info.car[c].fresh & 1) picture(WORDRAM + CARBUF + c * 2048, (CAR_TILE + c * 64) * 32, 1024);
+                if (info.car[c].fresh & 2) picture(WORDRAM + SHADEBUF + c * 1024, (SHADE_TILE + c * 32) * 32, 512);
             }
             MEMMODE |= 2;                           /* hand Word RAM back */
             first = 0;

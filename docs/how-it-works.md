@@ -34,9 +34,26 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - `draw_car` in `paper.h` turns yaw, pitch, roll, size and wheel angles into screen directions. Each
   panel facing us becomes a job: a rectangle of the 64x64 buffer and, per line, a start point and
   step through its picture. The fixed panel order is right from every angle.
+- Perspective: each panel's middle and directions are worked out in perspective, then drawn flat. Only
+  the side, which is long, also shrinks along its length (`CURVE`, `trace_curve`).
+- The body has its own pitch (`dive`), and the wheels their own height (`hang`), set by `springs` in
+  `sub.c`. The tyres seen end on are a separate panel behind the body.
+- The shadow has its own 64x32 buffer and sprites, so it stays on the ground in a jump. It's colour 15
+  of palette 3 in the VDP's shadow mode. The road map has priority everywhere, which is what keeps the
+  rest of the screen at full brightness: don't remove that.
+- `afford` in `sub.c` decides which pictures are drawn each frame, from last frame's timings (`BUDGET`).
 - Jobs queue. The chip's interrupt (`chip_done`) starts the next one.
 - Colours 2-13 only: the rival shares palette 3 with the timers.
 - On screen a car is 16 sprites, 8 pixels wide each, because the buffer's tiles run down columns.
+
+## Handling
+- `step` in `sub.c`. The turn rate falls with speed. Braking slows the car along its direction of
+  travel, turns it a quarter harder and gives the tyres half as much grip again. Before, braking only
+  took off forward speed, so a sliding car went straight on.
+- `springs`: the car always falls, and the ground pushes it back up, so it leaves the road wherever that
+  drops away fast enough. In the air there's no grip, engine or brakes.
+- `tools/drive_test.sh` runs this code on the PC in about a second: turning at each speed with power,
+  coasting and braking, and the autopilot's laps and jumps. Use it for any handling change.
 
 ## Two players
 - `swap()` exchanges everything marked `ME` in `sub.c` with the other player's copy. Both cars move
@@ -48,6 +65,7 @@ work starts at the vblank interrupt (line 224), not at line 208.
 |---|---|
 | Word RAM 0x200000 (sub: 0x080000) | the frame (`Frame` in `shared.h`), under 5KB. Holds the main program while loading |
 | Word RAM +0x1800 / +0x5000 | the chip's line tables / the two car buffers |
+| Word RAM +0x6000 | the two shadow buffers |
 | Word RAM +0x8000 / +0xE000 | the car's panel pictures / their maps |
 | Word RAM +0x10000 | art, needed for loading and after the copying test. +0x20000 up is free (128KB) |
 | Sub CPU 0x6000 | boot program and file loader. The game starts at 0x10000, stack at 0x7FFF0 |
@@ -69,6 +87,8 @@ Palettes: 0 road, 1 backdrop, 2 car, 3 text.
 - `cost.sh` runs the courses side by side; `CARS=2` adds the rival (from Windows set `WSLENV=CARS`).
 - `tools/road_bench.py` times the road on the 68000 harness and checks its output against a saved
   reference. Save one before changing `road.s`.
+- `tools/car_bench.py` times the car's set-up by routine on the harness, and can check its jobs against
+  a saved reference.
 - The tests page: press C on the grid (about frame 1410), then down and Start.
 - `cost.sh` with the autopilot never drives wildly. Use `slide_test.sh` as well.
 

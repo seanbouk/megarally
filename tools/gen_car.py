@@ -10,7 +10,7 @@ Placeholder art, standard library only; run by build.sh.
 
 The car is a side profile pulled out to the car's width, so every panel but the sides runs the full
 width. Model units: metres, x right, y up, z forwards. 16 texels a metre (32 for the wheels).
-Colours are 2-13 of the car's palette, because 0 is see-through and the rival shares its palette with
+Colours are 2-13 of the car's palette (the shadow is 15 of palette 3, the VDP's own), because 0 is see-through and the rival shares its palette with
 the timers, which use 1 and 15.
 """
 import math, os, struct, sys
@@ -41,9 +41,7 @@ def across(h, f):                  # a full-width panel, h texels long; f gets m
 stripes = lambda x: STR1 if .12 < x < .3 else STR2 if .3 < x < .42 else 0
 
 
-def end(x, y, lamp, grille):       # the tail or nose, with the tyres' ends printed below it. y: texels from the top
-    if y > .62 * 16 - (0 if not grille else 3.2):
-        return TYRE if W - .27 < abs(x) < W - .02 else 0
+def end(x, y, lamp, grille):       # the tail or nose. y: texels from the top
     if y < 1:
         return SIDE
     if 2 <= y < 5 and abs(x) > (.45 if grille else .38):
@@ -115,7 +113,7 @@ def wheel():
     return paint(22, 22, g)
 
 
-ln = lambda i: 16 * math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1])
+ln = lambda i: 16 * math.hypot(P[(i + 1) % 8][0] - P[i][0], P[(i + 1) % 8][1] - P[i][1])
 # full-width panels, drawn in this order, which is right from every angle: only the cabin can hide anything
 rows = [  # profile edge (from, to), picture
     ('bonnet', 6, 5, across(ln(5), lambda x, v, y: stripes(x) or (TYRE if .55 < v < .72 and .45 < abs(x) < .7 else BODY))),
@@ -123,10 +121,9 @@ rows = [  # profile edge (from, to), picture
     ('screen', 5, 4, across(ln(4), lambda x, v, y: PALE if v > .9 else BODY if abs(x) > W - .09 else GLASS)),
     ('rearwin', 3, 2, across(ln(2), lambda x, v, y: BODY if abs(x) > W - .13 or v > .88 else GLASS)),
     ('roof', 4, 3, across(ln(3), lambda x, v, y: stripes(x) or (DARK if v < .14 and abs(x) < .3 else PALE))),
-    # these two reach the ground, for the tyres
-    ('nose', 6, 7, across(.62 * 16, lambda x, v, y: end(x, y, LAMP, True))),
-    ('tail', 1, 0, across(.82 * 16, lambda x, v, y: end(x, y, TAIL, False))),
-    ('under', 0, 7, across(ln(0) * 0 + 2 * L * 16, lambda x, v, y: HUB if abs(x) < .09 and v < .7 else TYRE if abs(x) < .3 and .7 < v < .9
+    ('nose', 6, 7, across(ln(6), lambda x, v, y: end(x, y, LAMP, True))),
+    ('tail', 1, 0, across(ln(0), lambda x, v, y: end(x, y, TAIL, False))),
+    ('under', 0, 7, across(2 * L * 16, lambda x, v, y: HUB if abs(x) < .09 and v < .7 else TYRE if abs(x) < .3 and .7 < v < .9
                            else TYRE if abs(x) > W - .25 and (abs(v - .19) < .07 or abs(v - .82) < .07) else DARK)),
 ]
 stamps, maps, sheet = [b'\0' * 512], [], []
@@ -146,30 +143,38 @@ def add(img):
     return (0xE000 + 128 * (len(maps) - 1)) >> 2
 
 
-u = lambda m: round(m * 256)       # model position: 1/256 m
-o = ['/* made by tools/gen_car.py. Positions 1/256 m, directions 1/16384 */']
+u = lambda m: round(m * 1024)      # model position: 1/1024 m
+
+
+def pic(img, w, h):
+    """a picture whose outline is w x h texels: where its middle is, half its size with the edge's ragged texel, its map"""
+    return '{ %d, %d, %d, %d, 0x%x }' % (round((33 + w / 2) * 2 ** 19), round((33 + h / 2) * 2 ** 19), round((w / 2 + 1) * 256), round((h / 2 + 1) * 256), add(img))
+
+
+FULL = 2 * W * 16
+o = ['/* made by tools/gen_car.py. Positions 1/1024 m, directions 1/16384 */']
 o.append('static const Panel across[] = {')
 for name, a, b, img in rows:
     (y0, z0), (y1, z1) = P[a], P[b]
     d = math.hypot(y1 - y0, z1 - z0)
-    vy, vz = (y1 - y0) / d, (z1 - z0) / d
     # viewed from outside with the left edge at -x, or at +x where the panel faces the other way
-    flip = name == 'nose'
-    x = (W + 1 / 16) if flip else -(W + 1 / 16)
-    o.append('    { %d, %d, %d, %d, %d, %d, %d, 0x%x },  /* %s */' % (u(x), u(y0 - MID - vy / 16), u(z0 - vz / 16), round(vy * 16384), round(vz * 16384),
-                                                                       len(img[0]), len(img), add(img), name))
+    o.append('    { %d, %d, %d, %d, %d, %s },  /* %s */' % (name == 'nose', u((y0 + y1) / 2 - MID), u((z0 + z1) / 2), round((y1 - y0) / d * 16384), round((z1 - z0) / d * 16384),
+                                                            pic(img, FULL, d * 16), name))
 o.append('};')
-r, l = side(True), side(False)
-o.append('static const Side sides[2] = {  /* left, right: x, y, z of the corner, size, map */')
-for s, img in ((-1, l), (1, r)):
-    o.append('    { %d, %d, %d, %d, %d, 0x%x },' % (u(s * W), u(1.25 - MID + 1 / 16), u(-s * (L + 1 / 16)), len(img[0]), len(img), add(img)))
+o.append('static const Side sides[4] = {  /* left, right, then both at half the length for seeing nearly end on */')
+for half in (0, 1):
+    for s, img in ((-1, side(False)), (1, side(True))):
+        if half:
+            img = [[0] + [row[x] or row[x + 1] for x in range(1, len(row) - 1, 2)] + [0] for row in img]
+        o.append('    { %d, %d, 0, %s },' % (u(s * W), u(1.25 - MID - 1.05 / 2), pic(img, L * 16 if half else 2 * L * 16, 1.05 * 16)))
 o.append('};')
-wh = wheel()
-o.append('#define WHEEL_MAP 0x%x\n#define WHEEL_SIZE %d' % (add(wh), len(wh)))
+o.append('static const Pic wheel = %s;' % pic(wheel(), 22, 22))
 o.append('#define WHEEL_X %d\n#define WHEEL_Y %d\n#define WHEEL_REAR %d\n#define WHEEL_FRONT %d' % (u(W + .02), u(.33 - MID), u(-1.2), u(1.25)))
-sh = across(2 * L * 16, lambda x, v, y: SHADOW)
-o.append('#define SHADOW_MAP 0x%x\n#define SHADOW_W %d\n#define SHADOW_H %d\n#define SHADOW_X %d\n#define SHADOW_Z %d\n#define MIDDLE %d'
-         % (add(sh), len(sh[0]), len(sh), u(-W - 1 / 16), u(L + 1 / 16), u(MID)))
+# the tyres seen end on, a separate panel so the body can move on its springs; the body covers their tops
+TYRE_H = .45
+o.append('static const Pic tyres = %s;' % pic(across(TYRE_H * 16, lambda x, v, y: TYRE if W - .27 < abs(x) < W - .02 else 0), FULL, TYRE_H * 16))
+o.append('#define TYRES_Y %d\n#define TYRES_Z %d' % (u(TYRE_H / 2 - MID), u(L - .05)))
+o.append('static const Pic shadow = %s;' % pic(across(2 * L * 16, lambda x, v, y: 15), FULL, 2 * L * 16))    # the colour that darkens what's behind it
 open(OUT + '/panels.h', 'w').write('\n'.join(o) + '\n')
 s = b''.join(stamps)
 assert len(s) <= 0x6000 and len(maps) <= 64
@@ -178,8 +183,8 @@ open(OUT + '/maps.bin', 'wb').write(b''.join(maps))
 print('car: %d pictures, %d stamps, %.1fKB' % (len(maps), len(stamps), len(s) / 1024))
 
 col = [(60, 60, 90)] * 2 + [(255, 255, 255), (220, 220, 220), (150, 150, 180), (40, 70, 110), (36, 36, 36), (180, 180, 180), (255, 40, 40),
-                           (255, 255, 220), (20, 20, 20), (255, 255, 180), (230, 110, 0), (0, 130, 130)]
-w, h = 66 * 6, 70 * 2
+                           (255, 255, 220), (20, 20, 20), (255, 255, 180), (230, 110, 0), (0, 130, 130), (0, 0, 0), (0, 0, 0)]
+w, h = 66 * 6, 70 * 3
 big = [[(60, 60, 90)] * w for _ in range(h)]
 for i, img in enumerate(sheet):
     for y, r in enumerate(img):

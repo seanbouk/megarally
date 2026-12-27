@@ -90,6 +90,13 @@ From 27 December:
 - The front wheels should visibly turn when steering (done with the printed car, step 2).
 - **Two-player mode can be track only** (no canopy/top layer plane), if that's what the
   window-masked vertical split needs. Sean finds that acceptable (27 December).
+- **Third verdict (27 December, printed car and split):** two-player looks great, and the car turning in
+  any direction feels much nicer. Asked for and built: depth on the car (the far end is smaller), slower
+  turning at speed so braking helps you turn, a turning bonus while braking, the body pitching on its
+  springs, air over humps (steering turns the car but not its path, wheels hang down), and a
+  half-bright shadow.
+- **Stretch goal: a chase mode,** player against CPU: a short track where the player tries to catch the
+  CPU driver's car.
 - **Two-player options,** in order of preference: vertical split (seeing far matters more
   than seeing wide in a racer), horizontal split, or a chase mode with one screen and two
   cars until one gets too far ahead.
@@ -297,6 +304,20 @@ screen; both cars move at 50. About 14ms of sub CPU and 41% of the main CPU. Cos
 - No mountains, just a sky colour, because both planes are roads. No tilt.
 - Each player sees only their own car so far. Drawing the other one needs more time.
 - A car near the middle could poke into the other half: sprites aren't cut off by the window.
+
+**After Sean's third verdict (27 December, same emulator).** Perspective, a sprung body, separate
+wheels and a real shadow raised one car's set-up to about 6.1ms (7.1 worst). Car pictures now share
+whatever time a frame has left: when it's tight a picture is drawn in two parts over two frames, while
+the car's position still moves every frame. Dropped frames in about 1,500, autopilot:
+
+| | One car | With a rival |
+|---|---|---|
+| Untilted courses | 0 | 2 to 13 |
+| BANKS and MIX (tilt) | 0 | 0, but pictures redraw less often |
+
+So tilt and rivals can now mix. This replaces the "keep rivals out of tilted corners" rule above.
+Tilt costs about 4.5ms a frame (20 columns x 88 values) and a longer road, and a second car about 6ms.
+In a tilted corner with a rival, each car's picture changes about 12 to 25 times a second (estimated).
 
 **Known faults:** a rival behind a crest isn't hidden. The leftmost visible column of a tilted view
 sometimes shows a thin brown fleck in the sky (it did in step 1 as well, more often).

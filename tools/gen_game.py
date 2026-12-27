@@ -163,7 +163,7 @@ BACK_BASE = ROAD_BASE + len(road.data)
 back = Tiles(BACK_BASE)
 back_map = plane(back_img, back, 0x2000)      # low priority, palette 1
 CAR_TILE = BACK_BASE + len(back.data)
-total = CAR_TILE + 128 + 8 + 1      # two cars, 8 black mask tiles, one clear one
+total = CAR_TILE + 128 + 8 + 1 + 64     # two cars, 8 black mask tiles, one clear one, two shadows
 print('tiles: road %d, backdrop %d, total with cars %d of 1344' % (len(road.data), len(back.data), total))
 assert total <= 1344
 
@@ -225,12 +225,16 @@ def spline(pts, n):
 RING = [(0, 0), (0, 120), (30, 190), (110, 200), (150, 140), (120, 80), (140, 10), (110, -60), (40, -70)]
 TWISTY = [(0, 0), (0, 90), (-40, 150), (10, 210), (90, 200), (100, 130), (60, 80), (110, 40), (170, 80), (220, 30), (180, -50), (80, -60), (20, -60)]
 waves = lambda *w: (lambda t: sum(a * math.sin(2 * math.pi * (n * t + p)) for a, n, p in w))
+def humps(f, *at):          # add short humps to jump over: (where 0-1, height in metres, half length 0-1)
+    return lambda t: f(t) + sum(h * (.5 + .5 * math.cos(math.pi * (t - c) / l)) for c, h, l in at if abs(t - c) < l)
+
+
 COURSES = [  # name, points, segments, height(t) in metres, bank strength, roadside(t)
     ('FLAT RING', RING, 220, lambda t: 0, 0, lambda t: 0),
-    ('CRESTS', RING, 240, waves((3.5, 3, .1), (1.5, 8, 0)), 0, lambda t: 0),
+    ('CRESTS', RING, 240, humps(waves((3.5, 3, .1), (1.5, 8, 0)), (22 / 240, 1.6, 5 / 240), (36 / 240, 1.6, 5 / 240)), 0, lambda t: 0),
     ('BANKS', RING, 220, lambda t: 0, 1, lambda t: 0),
     ('ROADSIDE', TWISTY, 280, waves((2, 2, 0)), 0, lambda t: int(t * 5) & 1),
-    ('MIX', TWISTY, 300, waves((4, 2, .2), (1.6, 7, .4)), .7, lambda t: int(t * 4) == 1 or int(t * 4) == 3),
+    ('MIX', TWISTY, 300, humps(waves((4, 2, .2), (1.6, 7, .4)), (12 / 300, 1.5, 5 / 300), (254 / 300, 1.6, 5 / 300)), .7, lambda t: int(t * 4) == 1 or int(t * 4) == 3),
 ]
 h = open(OUT + '/courses.h', 'w')
 for ci, (name, pts, n, hf, bank, sf) in enumerate(COURSES):

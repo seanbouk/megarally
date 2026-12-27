@@ -16,6 +16,8 @@ enum { T_CAM, T_HILL, T_TILT, T_SIDE, T_CARS, T_AUTO, T_COUNT };
 
 #define CARBUF     0x5000     /* the two 64x64 car pictures, from the start of Word RAM */
 
+#define SHADEBUF   0x6000     /* and their two 64x32 shadows */
+
 typedef struct {
     u16 mode;                 /* how the view is scrolled: */
 #define M_FLAT 0              /*   one value a line, from vs */
@@ -23,7 +25,7 @@ typedef struct {
 #define M_SPLIT 2             /*   two players: a value for each plane every line, at the start of vst */
     s16 tilt_now;             /* 1/16 pixel per column */
     s16 sky[20];              /* backdrop vertical scroll per column (only [0] when flat) */
-    struct { s16 x, y; u16 show, fresh; } car[2];     /* top left of each 64x64 car; fresh: redrawn this frame */
+    struct { s16 x, y, shade_y; u16 show, fresh, pad; } car[2];     /* top left of each 64x64 car and its 64x32 shadow; fresh: redrawn this frame, bit 0 the car, bit 1 the shadow */
     u16 speed;                /* km/h */
     u16 lap;                  /* 1..LAPS */
     u16 race, laptime, last, best;     /* in 50ths of a second; 0 = none yet */
@@ -48,10 +50,21 @@ typedef struct {
 /* word 1: pad held, word 2: pad newly pressed, word 3: vblanks since the last frame */
 enum { P_UP = 1, P_DOWN = 2, P_LEFT = 4, P_RIGHT = 8, P_B = 16, P_C = 32, P_A = 64, P_START = 128 };
 
+#ifdef __m68k__
 /* in assembler because GCC likes to turn C multiplies into 32-bit library calls */
 static inline s32 muls(s16 a, s16 b) { s32 r; __asm__("muls.w %2,%0" : "=d"(r) : "0"(a), "dmi"(b) : "cc"); return r; }
 static inline u32 mulu(u16 a, u16 b) { u32 r; __asm__("mulu.w %2,%0" : "=d"(r) : "0"(a), "dmi"(b) : "cc"); return r; }
 static inline s16 divs(s32 a, s16 b) { __asm__("divs.w %1,%0" : "+d"(a) : "d"(b) : "cc"); return (s16)a; }
 static inline u16 divu(u32 a, u16 b) { __asm__("divu.w %1,%0" : "+d"(a) : "d"(b) : "cc"); return (u16)a; }
 static inline u16 modu(u32 a, u16 b) { __asm__("divu.w %1,%0" : "+d"(a) : "d"(b) : "cc"); return (u16)(a >> 16); }
+/* the top half of a long: far quicker than a shift */
+static inline s16 hi(s32 a) { __asm__("swap %0" : "+d"(a) : : "cc"); return (s16)a; }
+#else                         /* on the PC, for tools/drive_test.c */
+static inline s32 muls(s16 a, s16 b) { return (s32)a * b; }
+static inline u32 mulu(u16 a, u16 b) { return (u32)a * b; }
+static inline s16 hi(s32 a) { return a >> 16; }
+static inline s16 divs(s32 a, s16 b) { return (s16)(a / b); }
+static inline u16 divu(u32 a, u16 b) { return (u16)(a / b); }
+static inline u16 modu(u32 a, u16 b) { return (u16)(a % b); }
+#endif
 #endif
