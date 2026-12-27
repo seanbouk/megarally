@@ -12,7 +12,7 @@ typedef unsigned int u32; typedef signed int s32;
 #define LAPS       3
 
 /* settings, changed by holding C: left/right picks one, up/down changes it */
-enum { T_CAM, T_HILL, T_TILT, T_SIDE, T_CARS, T_AUTO, T_COUNT };
+enum { T_CAM, T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_HILL, T_TILT, T_SIDE, T_CARS, T_AUTO, T_COUNT };
 
 #define CARBUF     0x5000     /* the two 64x64 car pictures, from the start of Word RAM */
 

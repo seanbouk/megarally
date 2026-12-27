@@ -47,13 +47,22 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - On screen a car is 16 sprites, 8 pixels wide each, because the buffer's tiles run down columns.
 
 ## Handling
-- `step` in `sub.c`. The turn rate falls with speed. Braking slows the car along its direction of
-  travel, turns it a quarter harder and gives the tyres half as much grip again. Before, braking only
-  took off forward speed, so a sliding car went straight on.
+- The car is a particle with a rudder (`step` in `sub.c`). Steering turns the wheels; turning is steering
+  times distance covered; the body follows with inertia; and each step the travel comes round part of the
+  way to where the car points. The last two take the same time at any speed, so they show more the faster
+  it goes. That's what makes it slide, not a special case.
+- In a big slide the grip halves, and comes back as the car straightens. Some of the sideways speed is
+  carried round into forward speed and the rest is lost.
+- The numbers are `val` in `sub.c`: TURN, BODY, GRIP, KEEP, PUSH, GRAV. They can be changed live (hold C).
+  One car for now: all three on the grid drive the same.
+- Handling always runs in fixed steps of 1/50 second. If the picture takes two frames, it takes two steps
+  (up to four), so the car drives the same at any frame rate. Two players each get every step too.
 - `springs`: the car always falls, and the ground pushes it back up, so it leaves the road wherever that
-  drops away fast enough. In the air there's no grip, engine or brakes.
+  drops away fast enough. The joints between the 4m pieces are rounded off, or each would kick it.
+  The camera follows the car's height, not the ground's, so in a jump the road drops away.
 - `tools/drive_test.sh` runs this code on the PC in about a second: turning at each speed with power,
-  coasting and braking, and the autopilot's laps and jumps. Use it for any handling change.
+  coasting and braking, and the autopilot's laps and jumps. It also drives off every
+  course and checks the car isn't thrown up when it's put back. Use it for any handling change.
 
 ## Two players
 - `swap()` exchanges everything marked `ME` in `sub.c` with the other player's copy. Both cars move

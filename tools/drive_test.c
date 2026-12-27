@@ -19,35 +19,69 @@ void split(s16 *a, s16 *b, const s16 *c) { (void)a; (void)b; (void)c; }
 void fill_lines(Lines *p) { (void)p; } void road_loop(Road *r) { (void)r; }
 
 #define KMH(u) ((u) * 50 * 3.6 / 4096)
-static double way(void) { return atan2(vx, vz) * 180 / M_PI; }
+static double way_now(void) { return atan2(vx, vz) * 180 / M_PI; }
 static double total(void) { return hypot(vx, vz) / 16; }
 static double diff(double a) { return a - 360 * floor((a + 180) / 360); }
 
+static void speed_up(double kmh) { start(0); for (int i = 0; KMH(speed) < kmh && i < 1500; i++) step(P_B); }
+
 /* up to speed in a straight line, then a second and a half of full right with the given pedals */
-static void corner(int c, double kmh, u16 pedals, const char *name) {
-    start(c); for (int i = 0; KMH(speed) < kmh; i++) { if (i > 1500) { printf("  %3.0f km/h: never gets there\n", kmh); return; } step(P_B); }
-    double turned = 0, nose = 0, w = way(), h = heading;
+static void corner(double kmh, u16 pedals, const char *name) {
+    speed_up(kmh);
+    double turned = 0, nose_at = 0, w = way_now(), h = heading;
     printf("  %3.0f km/h %-6s", kmh, name);
-    for (int i = 1; i <= 75; i++) {        /* (it still thinks it's somewhere near the course: no matter) */
+    for (int i = 1; i <= 75; i++) {
         step(P_RIGHT | pedals);
-        turned += diff(way() - w); w = way(); nose += (s16)(heading - (u16)h) * 360. / 65536; h = heading;
-        if (i % 25 == 0) printf(" | %3.0f travel %3.0f nose %3.0f", KMH(total()), turned, nose);
+        turned += diff(way_now() - w); w = way_now(); nose_at += (s16)(heading - (u16)h) * 360. / 65536; h = heading;
+        if (i % 25 == 0) printf(" | %3.0f travel %3.0f nose %3.0f", KMH(total()), turned, nose_at);
     }
     printf("\n");
 }
-int main(int n_args, char **arg) {      /* a car (0-2), or 3 for the autopilot's races */
-    int part = n_args > 1 ? atoi(arg[1]) : 0;
-    open_field = part < 3;
-    for (int c = part; c == part && c < 3; c++) {
-        start(c); int i; for (i = 0; KMH(speed) < 100 && i < 2000; i++) step(P_B);
-        int j = i; for (; j < 1500; j++) step(P_B);
-        printf("car %d: 0-100 in %.1fs, top %.0f km/h", c, i / 50., KMH(speed));
+/* turn in until the nose has come round 'to' degrees, let go of the steering and drive out */
+static void bend(double kmh, double to, int lift) {
+    speed_up(kmh);
+    double low = 999, x0 = px / 4096., z0 = pz / 4096., nose_at = 0, slip = 0; u16 h = heading; int i, out = 0;
+    for (i = 1; i < 400; i++) {
+        int in = nose_at < to;
+        step(in ? P_RIGHT | (lift ? P_A : P_B) : P_B);
+        nose_at += (s16)(heading - h) * 360. / 65536; h = heading;
+        double sl = fabs(diff(heading * 360. / 65536 - way_now()));
+        if (KMH(total()) < low) low = KMH(total());
+        if (sl > slip) slip = sl;
+        if (!in && sl < 5) { out = i; break; }
+    }
+    printf("  in at %3.0f %s, let go at %2.0f: nose ends at %3.0f, slides up to %2.0f degrees, slowest %3.0f, gripping again after %.1fs at %3.0f km/h, %2.0fm on and %2.0fm across\n",
+           kmh, lift ? "braking" : "flat out", to, nose_at, slip, low, out / 50., KMH(total()), pz / 4096. - z0, px / 4096. - x0);
+}
+int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road */
+    int part = n_args > 1 ? atoi(arg[1]) : 0, bad = 0;
+    open_field = part == 0;
+    if (part == 0) {
+        int i, j; start(0); for (i = 0; KMH(speed) < 100 && i < 2000; i++) step(P_B);
+        for (j = i; j < 1500; j++) step(P_B);
+        printf("0-100 in %.1fs, top %.0f km/h", i / 50., KMH(speed));
         for (i = 0; speed > 40 && i < 1500; i++) step(P_A);
-        printf(", top to nothing in %.1fs\n  full right for 0.5, 1, 1.5s: km/h, degrees the travel and the nose have turned\n", i / 50.);
-        for (int v = 60; v <= 150; v += 30) { corner(c, v, P_B, "power"); corner(c, v, 0, "coast"); corner(c, v, P_A, "brake"); }
+        printf(", top to nothing in %.1fs\nfull right for 0.5, 1, 1.5s: km/h, degrees the travel and the nose have turned\n", i / 50.);
+        for (int v = 10; v <= 150; v += v < 30 ? 20 : v < 60 ? 30 : 30) { corner(v, P_B, "power"); corner(v, 0, "coast"); corner(v, P_A, "brake"); }
+        printf("a bend, driven out on the power\n");
+        for (int v = 60; v <= 150; v += 30) for (int b = 0; b < 2; b++) bend(v, 75, b);
+    }
+    if (part == 2) {                    /* drive off every course at speed, both sides, and watch it being put back */
+        for (u16 k = 0; k < sizeof courses / sizeof *courses; k++) for (int side = 0; side < 2; side++) {
+            start(k << 4); int back = 0, seen = 0; double worst = 0, ever = 0;
+            for (int n = 0; n < 3000; n++) {
+                s32 x = px, z = pz; step(P_B | (n % 150 < 40 ? side ? P_RIGHT : P_LEFT : 0));
+                double up = (high - floor_y) / 65536.;
+                if (hypot(px - x, pz - z) > 4096 * 5) { back = 25; seen++; }
+                if (back) { back--; if (up > worst) worst = up; }
+                if (up > ever) ever = up;
+            }
+            printf("course %d %s: put back %d times, highest just after %.2fm, highest ever %.2fm%s\n", k, side ? "right" : "left", seen, worst, ever, worst > .1 ? "  POPS UP" : "");
+            if (worst > .1) bad = 1;
+        }
     }
     /* the autopilot on every course */
-    for (u16 k = 0; part == 3 && k < sizeof courses / sizeof *courses; k++) {
+    for (u16 k = 0; part == 1 && k < sizeof courses / sizeof *courses; k++) {
         start(k << 4); lap_started = 0; robot = 1; int n = 0, off = 0, far = 0, air = 0, top = 0, hops = 0, was = 0;
         for (; !finished && n < 20000; n++) {
             step(0); int l = lat < 0 ? -lat : lat; if (l > 560) off++; if (l > far) far = l;

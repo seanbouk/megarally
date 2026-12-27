@@ -95,6 +95,13 @@ From 27 December:
   turning at speed so braking helps you turn, a turning bonus while braking, the body pitching on its
   springs, air over humps (steering turns the car but not its path, wheels hang down), and a
   half-bright shadow.
+- **Fourth verdict (27 December): step 2 is finished.** The suspension and wheels are a big win and part
+  of the game's own feel. Jumps felt like being sprung off a crest, not driving off it (changed since).
+- **Handling, Sean's model for step 3:** a particle with a rudder that you turn and push. Turning is
+  steering times distance, so it's faster at speed until inertia takes over. The car's travel is a blend
+  of where it points and where it was going. The aim is a 4x4 on loose dirt: round a tight bend, losing
+  momentum, then off in the right direction as the wheels find grip. Get one car right first; then
+  the same numbers make different cars and surfaces.
 - **Stretch goal: a chase mode,** player against CPU: a short track where the player tries to catch the
   CPU driver's car.
 - **Two-player options,** in order of preference: vertical split (seeing far matters more
@@ -318,6 +325,16 @@ the car's position still moves every frame. Dropped frames in about 1,500, autop
 So tilt and rivals can now mix. This replaces the "keep rivals out of tilted corners" rule above.
 Tilt costs about 4.5ms a frame (20 columns x 88 values) and a longer road, and a second car about 6ms.
 In a tilted corner with a rival, each car's picture changes about 12 to 25 times a second (estimated).
+
+**What effects cost** (sub CPU, of 20ms; emulator). Add new effects here as they're measured:
+
+| | ms |
+|---|---|
+| Road, one view | 7.2 (up to 9 on hills) |
+| Handling, one car | 1.1 |
+| One printed car, every frame | 6.1 (half that at 25fps) |
+| Tilt | 4 more for its tables, 0.5 more road; main CPU goes from 36% to 60% |
+| Rival's place on the road | 0.4 |
 
 **Known faults:** a rival behind a crest isn't hidden. The leftmost visible column of a tilted view
 sometimes shows a thin brown fleck in the sky (it did in step 1 as well, more often).

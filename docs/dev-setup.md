@@ -30,7 +30,7 @@ Same toolchain as Ascent, already installed on Sean's machine. Everything builds
 - Grid: D-pad to choose, Start to drive.
 - Driving: left/right steer, B go, A brake, Start back to the grid. Hold C for settings:
   left/right picks one, up/down changes it (camera height in half metres, hill size in quarters,
-  tilt in quarter pixels a column, roadside, CARS 2 for a stand-in rival, autopilot).
+  tilt in quarter pixels a column, handling (TURN, BODY, GRIP, KEEP, PUSH, GRAV: see `val` in `sub.c`), roadside, CARS 2 for a stand-in rival, autopilot).
 - Grid, C: tests. PRINTED CAR (D-pad, A and B turn it over, C for two), TWO PLAYERS (you on the left,
   the autopilot on the right), COPYING SPEED.
 - Tilt only shows in the corners of BANKS and MIX; the other courses have no banking to scale.

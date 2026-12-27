@@ -36,6 +36,7 @@ static ME u16 car, seg, lap_started, robot;       /* robot: the autopilot drives
 static ME s32 px, pz;            /* car, 1/4096 m */
 static ME s32 vx, vz;            /* velocity, 1/65536 m per step */
 static ME u16 heading, yaw, spin;      /* car heading, camera yaw, wheels */
+static ME s16 turning;           /* how fast the body is turning, per step */
 static ME s16 steer, lat, along;        /* smoothed steering; distance from the centreline and along this piece, 1/128 m */
 static ME s16 speed;             /* forward, 1/4096 m per step */
 static ME s16 cam_y, ground, slope, tip, bank_now;      /* slope: smoothed; tip: right here */
@@ -50,14 +51,18 @@ static u16 open_field;
 #endif
 static u16 who, split_on, show;                  /* whose car the above is */
 static u16 tun = T_CAM;
-static u16 val[T_COUNT] = { 12, 4, 5, 0, 1, 0 };      /* 6.0m, 100%, 1.25px a column, course's own, no rival, off */
-static const u16 valmax[T_COUNT] = { 18, 8, 16, 2, 2, 1 };
-static const u16 valmin[T_COUNT] = { 7, 0, 0, 0, 1, 0 };
-
-/* Placeholder handling: the tyres can only push sideways so hard ('grip'), so a car turned across
-   its travel slides until the grip and the engine have pulled it round. grip and power in
-   1/65536 m per step per step (26 = 1 m/s2). */
-static const struct { s16 power, grip, turn; } cars[3] = { { 290, 330, 390 }, { 300, 300, 320 }, { 320, 380, 430 } };
+/* The car: a particle with a rudder. These are the numbers that make it feel as it does (settings while
+   C is held, so they can be tried live). One car for now; later, each car and surface gets its own.
+   TURN  how much it turns for each metre travelled: 12 is a 14m radius
+   BODY  how quickly the body follows the wheels, 1/64 of the difference a step (inertia)
+   GRIP  how quickly its travel comes round to where it points, 1/256 of the difference a step
+   KEEP  how much of the speed it was sliding with is carried round, in eighths; the rest is lost
+   PUSH  the engine, 10/65536 m per step per step (26 = 1g)
+   GRAV  gravity, the same (26 is real) */
+/*                                  CAM TURN BODY GRIP KEEP PUSH GRAV HILL TILT SIDE CARS AUTO */
+static u16 val[T_COUNT] =          { 12,  12,   9,  15,   3,  32,  30,   4,   5,   0,   1,   0 };
+static const u16 valmax[T_COUNT] = { 18,  30,  40,  60,   8,  60,  60,   8,  16,   2,   2,   1 };
+static const u16 valmin[T_COUNT] = {  7,   2,   1,   2,   0,   5,   5,   0,   0,   0,   1,   0 };
 
 /* direction of (x, z): 0 is +z, positive to the right */
 static u16 direction(s16 x, s16 z) {
@@ -77,7 +82,7 @@ static __attribute__((noinline)) void start(u16 cmd) {
     const Seg *s = co->seg;
     set_heights();
     seg = 0; px = s->x << 5; pz = s->z << 5;
-    vx = vz = 0; heading = yaw = s->head; steer = lat = speed = along = tip = 0; spin = 0;
+    vx = vz = 0; heading = yaw = s->head; turning = steer = lat = speed = along = tip = 0; spin = 0;
     cam_y = ground = seg_y(s); slope = 0; bank_now = 0;
     high = floor_y = (s32)ground << 9; climb = 0; nose = dive = dive_v = hang = hang_v = 0; flying = 0;
     lap = 1; race = laptime = last = best = finished = 0;
@@ -94,21 +99,22 @@ static s16 limit(s16 a) {
 }
 
 #define BRAKE   260            /* 1/65536 m per step per step: 10 m/s2 */
-#define GRAVITY 200            /* the same; the real one is 257 */
+#define FULL    1400           /* 1/4096 m per step (62km/h): past this the turn rate climbs a quarter as fast */
 #define DROOP   56             /* how far the wheels hang down in the air, 1/256 m */
 
 /* The car's height, and its body on the springs. It simply falls, and the ground pushes it up, so it
    leaves the road by itself wherever that drops away fast enough. */
 static void springs(s16 push) {
     s32 rise = floor_y - high;                                   /* what the ground did under a car that's on it */
-    climb -= GRAVITY; high += climb;
+    s32 most = (s32)(speed < 0 ? -speed : speed) << 2;           /* it can't be pushed up faster than a 1 in 4 hill would */
+    climb -= mulu(val[T_GRAV], 10); high += climb;
     s16 target = 0;
     if (high <= floor_y) {
         if (flying) {                                            /* landing squashes the springs */
-            s32 hit = rise - climb; 
+            s32 hit = rise - climb;
             hang_v = -(hit > 4000 ? 16 : hit >> 8);
         }
-        high = floor_y; climb = rise; flying = 0;
+        high = floor_y; climb = rise > most ? most : rise < -most ? -most : rise; flying = 0;
         nose += (tip - nose) >> 2;
     } else {
         s16 up = (high - floor_y) >> 8;                          /* 1/256 m */
@@ -141,46 +147,55 @@ static __attribute__((noinline)) void step(u16 pad) {
         if (pad & P_LEFT) want = -256;
         if (pad & P_RIGHT) want = 256;
     }
-    steer += (want - steer) >> 3;
+    steer += (want - steer) >> 2;                                /* the wheels */
 
     s16 wx = vx >> 4, wz = vz >> 4;                              /* 1/4096 m per step */
     s16 ax = wx < 0 ? -wx : wx, az = wz < 0 ? -wz : wz;
     s16 sp = ax > az ? ax + ((az * 3) >> 3) : az + ((ax * 3) >> 3);     /* near enough to the real speed */
     u16 travel = sp > 160 ? direction(wx, wz) : heading;
-    s16 slip = heading - travel;
-    if (!want && sp > 400 && slip < 16384 && slip > -16384) heading -= slip >> 6;      /* hands off: it straightens */
 
-    /* The faster it goes, the slower it turns, so slowing down is how to get round a tight bend.
-       Braking turns it a quarter harder than that, and gives the tyres more grip. */
-    s16 eff = sp < 640 ? sp + (sp >> 1) : sp < 3200 ? 960 - ((sp - 640) >> 2) : 320;
-    s16 grip = cars[car].grip;
-    if (stop && speed > 0) { eff += eff >> 2; grip += grip >> 1; }
-    heading += (s16)(muls((s16)(muls(steer, cars[car].turn) >> 8), eff) >> 10);
+    /* The rudder: turning is steering times distance covered, so standing still it does nothing. The body
+       has inertia, so it takes the same time to get turning (and to stop) at any speed, which shows more
+       the faster it goes. */
+    s16 way = speed > -(sp >> 1) ? sp : -sp;                     /* backwards, it turns the other way */
+    if (way > FULL) way = FULL + ((way - FULL) >> 2);
+    s16 aim = muls((s16)(muls(steer, way) >> 8), val[T_TURN]) >> 6;
+    if (stop && speed > 0) aim += aim >> 2;                      /* braking puts weight on the front wheels */
+    s16 lag = aim - turning, by = muls(lag, val[T_BODY]) >> 6;
+    turning += by ? by : lag > 0 ? 1 : lag < 0 ? -1 : 0;
+    heading += turning;
 
     s16 push = 0;                                                /* what the body leans against */
     if (!flying) {                                               /* in the air nothing changes where it's going */
         s16 sh = sn(heading), ch = cs(heading);
-        s32 f = (muls(wx, sh) + muls(wz, ch)) >> 10;             /* 1/65536 m per step */
+        s32 f = (muls(wx, sh) + muls(wz, ch)) >> 10;             /* forwards and sideways, 1/65536 m per step */
         s32 l = (muls(wx, ch) - muls(wz, sh)) >> 10;
-        s32 drag = l >> 4;                                       /* tyres push back, up to their grip */
-        if (drag > grip) drag = grip;
-        if (drag < -grip) drag = -grip;
-        l -= drag;
-        s16 fs = f >> 4, was = fs;
-        if (go) f += cars[car].power;
+        s16 fs = f >> 4, ls = l >> 4, was = fs;
+
+        /* Its travel comes round to where it points: each step some of the sideways motion goes, and part
+           of that is carried round into forward speed. In a big slide the dirt is loose and holds half
+           as well, so the grip comes back as it straightens. */
+        s16 side = ls < 0 ? -ls : ls, loose = side >> 4;
+        if (loose > 128) loose = 128;
+        s16 bite = muls(ls, (s16)(muls(val[T_GRIP], 256 - loose) >> 4)) >> 8;        /* 1/65536 */
+        l -= bite;
+        if (sp > 160 && fs > 0) f += muls(divs(muls(side, bite < 0 ? -bite : bite), sp), val[T_KEEP]) >> 3;
+
+        if (go) f += mulu(val[T_PUSH], 10);
         if (stop) {
-            if (fs > 0 && sp > 100) {                            /* against the way it's going, so a slide doesn't turn into a straight line */
+            if (fs > 0 && sp > 100) {                            /* against the way it's going, not the way it points */
                 s16 k = divu((u32)BRAKE << 8, sp);               /* share of the speed to lose, 1/4096 */
                 f -= muls(fs, k) >> 8; l -= muls(l >> 4, k) >> 8;
             } else if (fs > -400) f -= 120;                      /* reverse */
         }
         f -= (muls(fs, fs) >> 16) << (fs > 0 ? 0 : 1);           /* air drag sets the top speed */
         f -= fs >> 6;
+        f -= muls(muls(tip, val[T_GRAV] * 10) >> 9, cs(heading - s->head)) >> 14;       /* downhill pulls */
         s16 al = lat < 0 ? -lat : lat;
         if (al > 560 && !open_field) f -= fs >> 2;               /* off the road */
         speed = f >> 4;
         push = f - ((s32)was << 4);
-        s16 ls = l >> 4;
+        ls = l >> 4;
         vx = (muls(speed, sh) + muls(ls, ch)) >> 10;
         vz = (muls(speed, ch) - muls(ls, sh)) >> 10;
     }
@@ -206,9 +221,13 @@ static __attribute__((noinline)) void step(u16 pad) {
         else {
             /* ground height, slope and bank under the car */
             const Seg *t = seg + 1 == co->n ? co->seg : s + 1;
-            s16 y0 = seg_y(s), y = y0 + (muls(seg_y(t) - y0, along) >> 9);
-            floor_y = ((s32)y0 << 9) + muls(seg_y(t) - y0, along);
-            ground = y; cam_y += (y - cam_y) >> 2;
+            s16 y0 = seg_y(s);
+            /* the pieces are straight, so round off the joint we're nearest */
+            u16 at = s - co->seg, joint = along < 256 ? at : t - co->seg;
+            u16 before = joint ? joint - 1 : co->n - 1, after = joint + 1 == co->n ? 0 : joint + 1;
+            s16 near = 256 - (along < 256 ? along : 512 - along), bend = height[before] - 2 * height[joint] + height[after];
+            floor_y = ((s32)y0 << 9) + muls(seg_y(t) - y0, along) + (muls((s16)(muls(near, near) >> 2), bend) >> 8);
+            ground = floor_y >> 9;
             u16 k = seg + 5; if (k >= co->n) k -= co->n;
             slope += (((seg_y(&co->seg[k]) - y0) >> 1) - slope) >> 3;
             tip = seg_y(t) - y0;
@@ -219,7 +238,8 @@ static __attribute__((noinline)) void step(u16 pad) {
     }
     if (!open_field && (lat > 3072 || lat < -3072)) {                             /* lost: back on the road */
         px = s->x << 5; pz = s->z << 5; vx = vz = 0; speed = 0; heading = yaw = s->head;
-        high = (s32)seg_y(s) << 9; climb = 0;
+        ground = cam_y = seg_y(s); high = floor_y = (s32)ground << 9; climb = 0; flying = 0;
+        turning = steer = lat = along = nose = 0;
     }
     /* The camera looks where the car is going, leaning a little towards where it points, and swings in
        late. It never looks more than VIEW_LIMIT away from the way the course runs: past that, the
@@ -236,6 +256,7 @@ static __attribute__((noinline)) void step(u16 pad) {
     if (off < -VIEW_LIMIT) yaw = run - VIEW_LIMIT;
     spin += speed * 8;                                           /* a turn every 2.07m */
     springs(push);
+    cam_y += ((s16)(high >> 9) - cam_y) >> 2;                    /* with the car, so it's the road that drops away in a jump */
     if (!finished) { race++; laptime++; }
 }
 
