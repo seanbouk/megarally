@@ -138,12 +138,21 @@ should need three different techniques for the first three cars.
    hardware has no per-line vertical scroll table). That's the floor technique's tax: roughly
    100+ cycles each on a 128k-cycle frame at 60fps, and it has to coexist with vblank DMA.
    Let the sub CPU compute the scroll tables and hand them over; the main CPU just plays them.
-3. **Vertical split-screen fights the hardware.** Horizontal scroll is per line per plane
-   across the whole screen width, so the left and right halves can't scroll differently on
-   the same plane. A vertical split means one plane per player, which costs the canopy/top
-   layer (and both views share the per-line sprite limit). Horizontal split works naturally
-   (each half owns its lines) but halves the vertical resolution of the road. Chase mode is
-   cheapest. Prototype chase and horizontal first; try vertical with one plane per player.
+3. **Vertical split-screen: one plane per player, masked by the window.** Horizontal scroll is
+   per line (or per 8-pixel row) across the whole screen width, so one plane can't curve its
+   left and right halves differently. But each player can have a plane: player 1's road on
+   plane A, player 2's on plane B, each with its own per-line horizontal scroll and one
+   vertical scroll value per line (two writes a line, cheaper than column mode). The window
+   plane, which is screen-fixed and replaces plane A in a region set at 16-pixel boundaries,
+   covers the right half with transparent tiles, so only plane B shows there; on the left,
+   plane A's opaque road covers plane B. Because both players are on the same course, both
+   planes share the road tiles, and the two plane map addresses may be able to point at the
+   same map while both cars are within the course span it holds (separate maps once they're
+   further apart). Costs: no plane is left for the canopy/top layer in two-player mode (use
+   sprites, or stages without it), and both halves share the per-line sprite limit (20
+   sprites, 320 sprite pixels a line in H40). Tilt still works per player (column mode is per
+   plane). The window behaviour is from memory: test it on a disc early. Horizontal split
+   (each half owns its lines) and chase mode remain the simpler fallbacks.
 4. **"Massive cartridge" is per stage, not random access.** RAM holds about 830KB at once
    (program RAM 512KB, Word RAM 256KB, main RAM 64KB) plus 64KB VRAM and 64KB PCM RAM. The CD
    reads at about 150KB/s with slow seeks. CD audio music is free on the CPU but blocks data
@@ -172,7 +181,8 @@ should need three different techniques for the first three cars.
 3. Handling: 037 and long Quattro on the same gravel corner; then the Metro.
 4. Car drawing: time a 30-polygon car on the harness, then on disc.
 5. Stage effects, one at a time.
-6. Two-player modes.
+6. Two-player modes: test the window-masked vertical split early, since it decides
+   whether the top layer can be a plane in every stage or only in one-player stages.
 
 A JS sandbox that strictly models the VDP (two planes, per-line hscroll, per-column vscroll,
 line interrupts, priorities, shadow/highlight, 4x16 palettes) makes experiments fast, but
