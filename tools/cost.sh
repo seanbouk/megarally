@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 A=ffff$(grep -i ' cost$' build/main.sym | cut -c5-8)
 for c in 0 1 2 3 4; do
   P=(); for ((i=0;i<c;i++)); do P+=(--press $((1400+i*8)):down:3); done
-  P+=(--press 1460:start:4 --press 1480:a:3 --press 1490:a:3 --press 1500:a:3 --press 1510:a:3 --press 1520:up:3)
+  P+=(--press 1460:start:4 --press 1480:a:40 --press 1490:left:3 --press 1500:up:3)
   R=(); for ((f=1600;f<=3000;f+=20)); do R+=(--ram $f:${A:2}:A); done
   bash tools/shoot.sh 3000 "${P[@]}" "${R[@]}" --shot "2000:private/shots/c$c.png" --shot "2400:private/shots/d$c.png" "$@" | C=$c python3 -c "
 import sys, os

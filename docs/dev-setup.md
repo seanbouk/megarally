@@ -28,8 +28,9 @@ Same toolchain as Ascent, already installed on Sean's machine. Everything builds
 
 ## Test build controls
 - Grid: D-pad to choose, Start to drive.
-- Driving: left/right steer, B go, A brake, Start back to the grid. C picks a setting (camera
-  height, hill size, tilt, roadside, autopilot) and up/down changes it.
+- Driving: left/right steer, B go, A brake, Start back to the grid. Hold C for settings:
+  left/right picks one, up/down changes it (camera height in half metres, hill size in quarters,
+  tilt in quarter pixels a column, roadside, autopilot).
 - RetroArch's default keys: arrows, Z = B, A = A, X = C, Enter = Start.
 - `tools/cost.sh` measures CPU time and dropped frames on every course;
   `python tools/sheet.py a b c` tiles screenshots from `private/shots`.

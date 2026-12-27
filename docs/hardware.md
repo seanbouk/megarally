@@ -94,6 +94,8 @@ None are from hardware yet. Full write-up: `docs/lessons-from-ascent.md`.
   drawing front to back gives occlusion. ASIC lines are affine (start + step), so perspective
   needs narrow strips. Genesis Plus GX doesn't model ASIC slowdown from sub CPU Word RAM
   access, so real ASIC time may be up to about 2x.
+- **A VDP copy can't cross a 128KB boundary in its source.** Data that straddles 0x220000 in Word
+  RAM comes out garbled, so the car frames start exactly there.
 - **The BIOS leaves Word RAM with the main CPU.** Set DMNA from the main CPU before the sub CPU
   loads files into it (found in Mega rally; the load stalls otherwise).
 - **0xA12006** holds the hblank interrupt vector's low word; set it to 0xFD0C before enabling

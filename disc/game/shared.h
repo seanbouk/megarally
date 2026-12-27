@@ -11,7 +11,7 @@ typedef unsigned int u32; typedef signed int s32;
 #define TILT_N     ((VIEW_END - VIEW_TOP) / 2)        /* tilted: 20 columns every 2 lines */
 #define LAPS       3
 
-/* settings changed live with the pad */
+/* settings, changed by holding C: left/right picks one, up/down changes it */
 enum { T_CAM, T_HILL, T_TILT, T_SIDE, T_AUTO, T_COUNT };
 
 typedef struct {
@@ -31,12 +31,13 @@ typedef struct {
 
 typedef struct {
     Info i;
-    s16 hs[512];              /* line scroll table: backdrop, road, for each of 224 lines, and spare */
+    s16 hs[448];              /* line scroll table: backdrop, road, for each of 224 lines */
     s16 vs[VS_N];
     s16 vst[TILT_N * 20];
 } Frame;
 
-/* main -> sub, in the command registers, valid while Word RAM is handed over */
+/* main -> sub, in the command registers. Word 4 counts up when the others are ready: the sub CPU
+   starts on the next frame then, before the main CPU has finished with Word RAM. */
 #define CMD_START 0x8000      /* word 0: start a race: | course << 4 | car */
 /* word 1: pad held, word 2: pad newly pressed, word 3: vblanks since the last frame */
 enum { P_UP = 1, P_DOWN = 2, P_LEFT = 4, P_RIGHT = 8, P_B = 16, P_C = 32, P_A = 64, P_START = 128 };

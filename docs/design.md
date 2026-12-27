@@ -66,6 +66,12 @@ From 27 December:
   normally show (one side, back, boot, rear window, roof, bonnet, two wheels).
 - **No browser sandbox.** Experiments go straight onto a disc, launched with `run.bat`.
 - **Handling comes before the top layer.**
+- **First verdict on the floor (27 December, before the turning changes):** the course reads as a
+  real 3D plane and turning feels like changing direction, not strafing. Hills and roadside
+  changes work. Camera height about 12-13 on the CAM setting (6-6.5m).
+- **The car must be free to turn as far as the player likes.** Rallying is close to racing a
+  hovercraft: sometimes turning far beats slowing down. A limit on turning is what makes a game
+  feel like an old superscaler.
 - **Two-player mode can be track only** (no canopy/top layer plane), if that's what the
   window-masked vertical split needs. Sean finds that acceptable (27 December).
 - **Two-player options,** in order of preference: vertical split (seeing far matters more
@@ -121,8 +127,13 @@ Strafing comes from locking the camera to the track direction. Instead:
 - The track is a centreline with position and heading.
 - The car has its own world position, heading and velocity. Heading and velocity can differ,
   and that difference is the slide.
-- Camera yaw lags behind the car's heading. The camera pivots around the car, so the road
-  swings beneath it.
+- The camera follows the direction of travel, not the car's nose, leaning up to about 27 degrees
+  towards where the car points, and swings in late. (The first build followed the nose, which
+  meant the car could never look more than about 17 degrees turned.) It pivots around the car, so
+  the road swings beneath it.
+- Tyres push sideways only up to a limit, so a car turned across its travel slides until grip
+  and engine pull it round. That limit, engine power and turning rate are the three numbers per
+  car so far.
 - Handling outputs yaw, pitch and roll from day one, so the car drawing method can change
   without touching the feel.
 
@@ -218,18 +229,26 @@ should need three different techniques for the first three cars.
 ## Step 1 results (measured 27 December, Genesis Plus GX, PAL, autopilot)
 | | Flat or hilly road | Tilted road |
 |---|---|---|
-| Sub CPU, per 20ms frame | about 9ms, worst 11 | about 15ms, worst 16.5 |
+| Sub CPU, per 20ms frame | about 11.5ms, worst 13.5 | about 16.5ms, worst 18 |
 | Main CPU busy | 32% | 61% |
 | Dropped frames | 0 | 0 |
 
-- **What that leaves for the car:** about 9ms of sub CPU time on a flat road but only about 3ms
-  on a tilted one. The road code is still C and can be made faster.
+- Those are with the car free to turn right round, which made the road code do more. A deliberate
+  spin off the road on a hilly, tilted course reached 96% of the frame, still with no drops.
+- **What that leaves for the car:** about 6ms of sub CPU time on a flat road, but only about 2ms
+  on a tilted one. The road code must get faster before step 4 (most of it is still C).
+- The sub CPU starts each frame while the main CPU is still copying the last one out of Word RAM.
 - **Different left and right roadsides leak on sharp bends.** The plane is 512 pixels wide and
   repeats, so when the far road swings well to one side, the opposite roadside shows at the
   screen's edge (water beyond the cliff). Same look both sides, or matching far colours, hides it.
 - **A 4m car needs 64 pixels** once it turns side-on, which limits it to 16 pixels a metre: about
   28 pixels wide from behind. A bigger car needs a bigger buffer.
-- The road can be at most 126 pixels wide each side. Low camera plus big hills reaches that.
+- The plane is too narrow for a road that's close, wide and off to one side. Each such line keeps
+  its visible edge exact and moves the unseen edge out of the way (`odd_line` in `sub.c`).
+- Looking within 4 degrees of straight across the road falls back to a plain band of road. It
+  lasts a few frames in a spin.
+- The placeholder car is 65 pictures (every 2.8 degrees over half a turn, flipped for the other
+  half), 100KB of Word RAM. The graphics chip needs some of that space in step 4.
 - A distant hairpin can show as a small mound, because each line can only show one slice of road.
 - The road tiles are high priority so they cover the sky, which means cars must be high priority
   too. A canopy stage will need this rearranged, and so will shadow/highlight stages.

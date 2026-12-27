@@ -7,6 +7,7 @@
 
 #define WORDRAM ((u8 *)0x200000)
 #define ART     (WORDRAM + 0x10000)
+#define CARS    (WORDRAM + 0x20000)       /* 65 frames of 1536 bytes; they stay here */
 #define VCTRL   (*(volatile u16 *)0xC00004)
 #define VCTRL32 (*(volatile u32 *)0xC00004)
 #define VDATA   (*(volatile u16 *)0xC00000)
@@ -34,7 +35,6 @@ extern u8 hint_flat[], hint_tilt[];
 void copy_longs(void *dst, const void *src, u16 longs);
 u16 idle_wait(void);
 
-static u8 *const cars_ram = (u8 *)0xFFFF1000;      /* 12 car frames, 18KB, in low work RAM */
 static u16 idle_max, busy, drops;
 static u16 best_race[NCARS][NCOURSES];
 u16 cost[5];                       /* for headless runs: see tools/cost.sh */
@@ -95,16 +95,14 @@ static void setup(void) {
     put(VRAM((u32)V_B), 2);
     put(VRAM((u32)BACK_BASE * 32), 3);
     put(VRAM((u32)V_A), 4);
-    put(CRAM(0), 6); put(CRAM(32), 7); put(CRAM(96), 9);
+    put(CRAM(0), 5); put(CRAM(32), 6); put(CRAM(96), 8);
     VCTRL32 = VRAM((u32)MASK_TILE * 32);
     for (u16 i = 0; i < 64; i++) VDATA32 = 0x11111111;
-    u32 len; const u8 *p = blob(5, &len);
-    copy_longs(cars_ram, p, len >> 2);
     clear_window();
 }
 
 static u16 car_pals[NCARS][16];
-static void grab_pals(void) { u32 len; const u8 *p = blob(8, &len); copy_longs(car_pals, p, len >> 2); }
+static void grab_pals(void) { u32 len; const u8 *p = blob(7, &len); copy_longs(car_pals, p, len >> 2); }
 
 /* ---- arcade grid */
 static void menu(void) {
@@ -116,8 +114,8 @@ static void menu(void) {
     at(12, 5); str("ARCADE - 3 LAPS");
     for (u16 c = 0; c < NCARS; c++) { at(13 + c * 9, 8); str(car_names[c]); }
     at(3, 22); str("D-PAD CHOOSE   START DRIVE");
-    at(3, 24); str("B GO  A BRAKE  C NEXT SETTING");
-    at(3, 25); str("UP/DOWN CHANGE  START BACK HERE");
+    at(3, 24); str("B GO   A BRAKE   START BACK HERE");
+    at(3, 25); str("HOLD C AND D-PAD: SETTINGS");
     VCTRL = 0x8174;
     for (;;) {
         for (u16 r = 0; r < NCOURSES; r++) {
@@ -162,7 +160,7 @@ static void race(void) {
     VCTRL32 = CRAM(64); for (u16 i = 0; i < 16; i++) VDATA = car_pals[sel_car][i];
     tilted = 0; drops = 0; pad_hit = 0; busy = 0;
     last_v = vblanks;
-    COMCMD[0] = CMD_START | sel_course << 4 | sel_car; COMCMD[1] = COMCMD[2] = 0; COMCMD[3] = 1;
+    COMCMD[0] = CMD_START | sel_course << 4 | sel_car; COMCMD[1] = COMCMD[2] = 0; COMCMD[3] = 1; COMCMD[4]++;
     MEMMODE |= 2; while (!(MEMMODE & 2)) ;
     for (;;) {
         u16 idle = idle_wait();                     /* to the next vblank */
@@ -170,22 +168,24 @@ static void race(void) {
         if (MEMMODE & 1) {                          /* a new frame is ready */
             u16 now = vblanks, passed = now - last_v; last_v = now;
             if (!first) drops += passed - 1;
+            u16 hit = pad_hit; pad_hit = 0;
+            if (hit & P_START) return;
+            COMCMD[0] = 0; COMCMD[1] = pad_held; COMCMD[2] = hit; COMCMD[3] = passed;
+            COMCMD[4]++;                            /* the sub CPU can start on the next frame */
             tilted = w->i.tilted;
             copy_longs(&info, &w->i, sizeof info / 4);
             if (tilted) copy_longs(vst_table, w->vst, TILT_N * 10);
             else copy_longs(vs_table, w->vs, VS_N / 2);
             dma((u32)w->hs + 2, V_HS, 448);         /* first word is stale on Word RAM DMA: line 0, unseen */
-            u16 hit = pad_hit; pad_hit = 0;
-            if (hit & P_START) return;
-            COMCMD[0] = 0; COMCMD[1] = pad_held; COMCMD[2] = hit; COMCMD[3] = passed;
-            MEMMODE |= 2;                           /* hand Word RAM back at once: the next frame starts now */
+            dma((u32)CARS + mulu(info.car_frame, 1536) + 2, CAR_TILE * 32, 768);
+            VCTRL32 = VRAM((u32)CAR_TILE * 32); VDATA = 0;      /* stale here too: always an empty corner */
+            MEMMODE |= 2;                           /* hand Word RAM back */
             first = 0;
             VCTRL = 0x8F04;                         /* registers first: writing one loses the address */
             VCTRL32 = VSRAM(0);
             if (tilted) for (u16 c = 0; c < 20; c++) VDATA = f->sky[c];
             else VDATA = f->sky[0];
             VCTRL = 0x8F02;
-            dma((u32)(cars_ram + mulu(f->car_frame, 1536)) & 0xFFFFFF, CAR_TILE * 32, 768);
             {   /* the car: four sprites, high priority, palette 2 */
                 static const u8 sx[4] = { 0, 32, 0, 32 }, sy[4] = { 0, 0, 32, 32 }, sz[4] = { 15, 15, 13, 13 }, st[4] = { 0, 16, 32, 40 };
                 u16 attr = 0xC000 | CAR_TILE, flip = f->car_flip;
@@ -208,6 +208,7 @@ static void race(void) {
             cost[0] = f->ticks_sim; cost[1] = f->ticks_road; cost[2] = f->ticks_tilt; cost[3] = busy; cost[4] = drops;
             if (f->finished && (!best_race[sel_car][sel_course] || f->race < best_race[sel_car][sel_course]))
                 best_race[sel_car][sel_course] = f->race;
+            first = 0;
             busy = idle >= idle_max ? 0 : 100 - divu(mulu(idle, 100), idle_max);
         }
         if (first) continue;

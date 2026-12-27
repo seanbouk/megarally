@@ -32,11 +32,16 @@ for x in main:hot sub:sub_crt; do
   ${P}nm -n gen/$n.elf > gen/$n.sym
   echo "$n.bin: $(stat -c %s gen/$n.bin) bytes"
 done
-# GAME.BIN: the main program in the first 64KB, then the art
+# GAME.BIN, loaded to Word RAM: the main program in the first 64KB (then reused for frames), the art
+# in the next 64KB, and the car frames from 128KB (one VDP copy can't cross a 128KB boundary)
 python3 - <<'PY'
 m = open('gen/main.bin', 'rb').read()
 assert len(m) <= 0x7000, 'main program too big'
-open('disc_root/GAME.BIN', 'wb').write(m.ljust(0x10000, b'\0') + open('gen/art.bin', 'rb').read())
+a = open('gen/art.bin', 'rb').read()
+assert len(a) <= 0x10000, 'art too big'
+g = m.ljust(0x10000, b'\0') + a.ljust(0x10000, b'\0') + open('gen/cars.bin', 'rb').read()
+assert len(g) <= 0x40000, 'Word RAM full'
+open('disc_root/GAME.BIN', 'wb').write(g)
 PY
 cp gen/sub.bin disc_root/SUB.BIN
 

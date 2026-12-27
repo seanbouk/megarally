@@ -2,11 +2,12 @@
 """Generate the placeholder art and the test courses (standard library only; run by build.sh).
 
   python3 tools/gen_game.py OUTDIR
-    -> art.bin      everything the main CPU loads (tiles, maps, palettes, car frames)
+    -> art.bin      everything the main CPU loads (tiles, maps, palettes)
+       cars.bin     the car's 65 frames
        courses.h    the courses as C tables for the sub CPU, courses_main.h names for the menu
 
-The road plane is 512x512: four sets of 128 rows. Row r of a set is a road r pixels wide each
-side of the centre, so choosing a row chooses a width. Sets: 0 grass light, 1 grass dark,
+The road plane is 512x512: four sets of 128 rows. Each row of a set is a road of one width
+(row_width below), so choosing a row chooses a width; the last row is road all the way across. Sets: 0 grass light, 1 grass dark,
 2 cliff and water light, 3 cliff and water dark. Rows 0 and 1 of set 0 are see-through: they are the
 sky (two of them because a tilted road sets its scroll every second line).
 """
@@ -85,9 +86,16 @@ def hsh(*a):
     return h >> 13
 
 
-def road_px(side, dark, r, dx):
-    if side == 0 and dark == 0 and r < 2:
+def row_width(row):         # half width in pixels: every pixel up to 48, then every second one
+    return 256 if row == 127 else row if row <= 48 else 48 + (row - 48) * 2
+
+
+def road_px(side, dark, row, dx):
+    if side == 0 and dark == 0 and row < 2:
         return 0
+    r = row_width(row)
+    if row == 127:
+        return ROAD_D if dark else ROAD_L
     x = dx + 0.5
     u = abs(x) / max(r, 1)
     far = r < 20            # both shades match far away, or the bands shimmer
@@ -160,72 +168,77 @@ total = CAR_TILE + 48 + 8      # and 8 black mask tiles
 print('tiles: road %d, backdrop %d, total with car %d of 1344' % (len(road.data), len(back.data), total))
 assert total <= 1344
 
-# ---------------------------------------------------------------- placeholder car: 12 yaw frames, 64x48
-# Paper-craft panels: 1 body, 2 body side, 3 body dark, 4 glass, 5 tyre, 6 hub, 7 tail lamp, 8 roof, 9 shadow
+# ---------------------------------------------------------------- placeholder car: 65 frames, 64x48
+# Frame f is turned right by f * 2.8125 degrees, 0 to 180; left turns are the same frames flipped.
+# Paper-craft panels: 1 body, 2 body side, 3 body dark, 4 glass, 5 tyre, 6 hub, 7 tail lamp, 8 roof,
+# 9 shadow, 10 headlamp
 PXM = 16.0            # pixels a metre at the car's distance
 TILT = math.atan2(6, 16)
+CAR_FRAMES = 65
 
 
 def car_frame(yaw):
     img = [[0] * 64 for _ in range(48)]
     cy, sy, ct, st = math.cos(yaw), math.sin(yaw), math.cos(TILT), math.sin(TILT)
 
-    def P(x, y, z):   # x right, y up, z forward -> screen; origin on the ground at the car's centre
+    def P(x, y, z):   # x right, y up, z forward -> screen x, y and depth; origin on the ground, car's centre
         X, Z = x * cy + z * sy, z * cy - x * sy
-        return 32 + X * PXM, 34 - (y * ct + Z * st) * PXM
+        return 32 + X * PXM, 34 - (y * ct + Z * st) * PXM, Z * ct - y * st
 
-    def poly(pts, col, cull=True):
-        q = [P(*p) for p in pts]
-        area = sum(q[i][0] * q[(i + 1) % len(q)][1] - q[(i + 1) % len(q)][0] * q[i][1] for i in range(len(q)))
-        if cull and area <= 0:
-            return
+    def draw(q, col):
         for y in range(48):
             xs, yc = [], y + .5
             for i in range(len(q)):
-                (x0, y0), (x1, y1) = q[i], q[(i + 1) % len(q)]
+                (x0, y0, _), (x1, y1, _) = q[i], q[(i + 1) % len(q)]
                 if (y0 <= yc) != (y1 <= yc):
                     xs.append(x0 + (yc - y0) * (x1 - x0) / (y1 - y0))
             xs.sort()
             for a, b in zip(xs[::2], xs[1::2]):
                 for x in range(max(0, math.ceil(a - .5)), min(64, math.ceil(b - .5))):
                     img[y][x] = col
-    W, L = .88, 1.95
-    poly([(-W, 0, -L), (-W, 0, L), (W, 0, L), (W, 0, -L)], 9, False)
-
-    def wheels(x):
-        for z in (-1.2, 1.25):
-            ring = lambda k: [(x, .3 + k * math.sin(a * math.pi / 5), z + k * math.cos(a * math.pi / 5)) for a in range(10)]
-            poly(ring(.33), 5, False); poly(ring(.16), 6, False)
-    vis = 1                   # turned right, the car shows us its right side (left turns are flipped)
-    # top faces (always seen), then back, then the near side
-    poly([(-W, .62, L), (W, .62, L), (W, .75, .75), (-W, .75, .75)], 1, False)            # bonnet
-    poly([(-.7, 1.25, .1), (.7, 1.25, .1), (.7, 1.25, -.85), (-.7, 1.25, -.85)], 8, False)  # roof
-    poly([(-W, .82, -1.4), (W, .82, -1.4), (W, .82, -L), (-W, .82, -L)], 1, False)        # boot top
-    poly([(-.7, 1.25, -.85), (.7, 1.25, -.85), (W, .82, -1.4), (-W, .82, -1.4)], 4, False)  # rear window
-    poly([(-W, .82, -L), (W, .82, -L), (W, .2, -L), (-W, .2, -L)], 3, False)              # back
-    for a, b in ((-W + .06, -.5), (.5, W - .06)):
-        poly([(a, .72, -L), (b, .72, -L), (b, .52, -L), (a, .52, -L)], 7, False)          # tail lamps
-    if yaw > .05:
-        x = vis * W
-        poly([(x, .2, -L), (x, .2, L), (x, .62, L), (x, .75, .75), (x, .82, -1.4), (x, .82, -L)], 2, False)
-        poly([(x, .75, .75), (vis * .7, 1.25, .1), (vis * .7, 1.25, -.85), (x, .82, -1.4)], 4, False)
-        wheels(x)
-    else:
-        for x in (-W + .02, W - .22):
-            poly([(x, .3, -L), (x + .2, .3, -L), (x + .2, 0, -L), (x, 0, -L)], 5, False)
+    W, L, R = .88, 1.95, .7
+    lamps = lambda z, y0, y1, c: [([(a, y1, z), (b, y1, z), (b, y0, z), (a, y0, z)], c) for a, b in ((-W + .06, -.5), (.5, W - .06))]
+    ring = lambda x, z, k: [(x, .3 + k * math.sin(a * math.pi / 5), z + k * math.cos(a * math.pi / 5)) for a in range(10)]
+    panels = [  # outline, colour, what's printed on it, outward normal
+        ([(-W, .62, L), (W, .62, L), (W, .75, .75), (-W, .75, .75)], 1, [], (0, 1, .1)),                 # bonnet
+        ([(-W, .75, .75), (W, .75, .75), (R, 1.25, .1), (-R, 1.25, .1)], 4, [], (0, .65, .5)),           # windscreen
+        ([(-R, 1.25, .1), (R, 1.25, .1), (R, 1.25, -.85), (-R, 1.25, -.85)], 8, [], (0, 1, 0)),          # roof
+        ([(-R, 1.25, -.85), (R, 1.25, -.85), (W, .82, -1.4), (-W, .82, -1.4)], 4, [], (0, .55, -.43)),   # rear window
+        ([(-W, .82, -1.4), (W, .82, -1.4), (W, .82, -L), (-W, .82, -L)], 1, [], (0, 1, 0)),              # boot top
+        ([(-W, .82, -L), (W, .82, -L), (W, .2, -L), (-W, .2, -L)], 3, lamps(-L, .52, .72, 7), (0, 0, -1)),    # back
+        ([(-W, .62, L), (W, .62, L), (W, .2, L), (-W, .2, L)], 3, lamps(L, .4, .58, 10), (0, 0, 1)),      # front
+    ]
+    for s in (-1, 1):
+        x = s * W
+        wheels = [(ring(x, z, k), c) for z in (-1.2, 1.25) for k, c in ((.33, 5), (.16, 6))]
+        panels.append(([(x, .2, -L), (x, .2, L), (x, .62, L), (x, .75, .75), (x, .82, -1.4), (x, .82, -L)], 2, wheels, (s, 0, 0)))
+        panels.append(([(x, .75, .75), (s * R, 1.25, .1), (s * R, 1.25, -.85), (x, .82, -1.4)], 4, [], (s, .3, 0)))
+    draw([P(-W, 0, -L), P(-W, 0, L), P(W, 0, L), P(W, 0, -L)], 9)
+    for z in (-L + .3, L - .3):          # tyres seen from the ends
+        for x in (-W + .02, W - .24):
+            draw([P(x, .3, z), P(x + .22, .3, z), P(x + .22, 0, z), P(x, 0, z)], 5)
+    shown = []
+    for pts, col, extra, (nx, ny, nz) in panels:
+        Z = nz * cy - nx * sy
+        if Z * ct - ny * st < -.02:      # faces the camera
+            q = [P(*p) for p in pts]
+            shown.append((-sum(p[2] for p in q) / len(q), q, col, extra))
+    for _, q, col, extra in sorted(shown, key=lambda t: t[0]):
+        draw(q, col)
+        for pts, c in extra:
+            draw([P(*p) for p in pts], c)
     return img
 
 
 frames = b''
-CAR_FRAMES = 12
 for f in range(CAR_FRAMES):
-    img = car_frame(math.radians(f * 5.625))
+    img = car_frame(math.pi * f / (CAR_FRAMES - 1))
     # sprites: 4x4 left, 4x4 right, 4x2 left, 4x2 right; tiles run down each column
     for ox, oy, h in ((0, 0, 4), (32, 0, 4), (0, 32, 2), (32, 32, 2)):
         for tx in range(4):
             for ty in range(h):
                 frames += pack([img[oy + ty * 8 + y][ox + tx * 8 + x] for y in range(8) for x in range(8)])
-base = [0, 0, 0, 0, md(1, 2, 3), md(1, 1, 1), md(5, 5, 5), md(7, 1, 1), 0, md(1, 1, 1)] + [0] * 6
+base = [0, 0, 0, 0, md(1, 2, 3), md(1, 1, 1), md(5, 5, 5), md(7, 1, 1), 0, md(1, 1, 1), md(7, 7, 5)] + [0] * 5
 BODY = {'037': [md(7, 7, 7), md(6, 6, 6), md(4, 4, 5), md(7, 7, 6)],
         'QUATTRO': [md(6, 5, 1), md(5, 4, 1), md(4, 2, 0), md(7, 6, 2)],
         'METRO': [md(2, 3, 7), md(1, 2, 6), md(1, 1, 4), md(6, 6, 7)]}
@@ -236,8 +249,9 @@ for b in BODY.values():
     car_pals += struct.pack('>16H', *p)
 hud_pal = [0, 0] + [0] * 12 + [md(7, 6, 1), md(7, 7, 7)]
 
+open(OUT + '/cars.bin', 'wb').write(frames)
 # ---------------------------------------------------------------- art.bin: offsets table then blobs
-blobs = [font, road.pack(), road_map, back.pack(), back_map, frames,
+blobs = [font, road.pack(), road_map, back.pack(), back_map,
          struct.pack('>16H', *road_pal), struct.pack('>16H', *back_pal), car_pals, struct.pack('>16H', *hud_pal)]
 head, body, off = [], b'', len(blobs) * 8
 for b in blobs:
@@ -304,7 +318,9 @@ for ci, (name, pts, n, hf, bank, sf) in enumerate(COURSES):
     h.write('};\n')
 h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d}' % (i, c[2]) for i, c in enumerate(COURSES)))
 h.write('static const s16 sintab[1024] = {%s};\n' % ','.join(str(round(16384 * math.sin(i * math.pi / 512))) for i in range(1024)))
-h.write('static const u16 sectab[65] = {%s};\n' % ','.join(str(round(16384 * min(2, 1 / max(.01, math.cos(i * math.pi / 128))))) for i in range(65)))
+h.write('static const u16 sectab[257] = {%s};\n' % ','.join(str(round(4096 * min(15.9, 1 / max(.01, math.cos(i * math.pi / 512))))) for i in range(257)))
+h.write('static const u16 atantab[257] = {%s};\n' % ','.join(str(round(math.atan(i / 256) * 32768 / math.pi)) for i in range(257)))
+h.write('static const s16 rowtab[257] = {%s};\n' % ','.join(str(max(2, w) if w <= 48 else 127 if w == 256 else min(126, 48 + (w - 48) // 2)) for w in range(257)))
 h.close()
 open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s};\n'
     % (len(COURSES), len(BODY), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c for c in BODY)))

@@ -25,7 +25,7 @@ hardware.
 - `tools/cost.sh` measures every course headless with the autopilot. Run it after any change to
   the road or tilt code.
 - `harness/` runs 68000 routines on a cycle-exact core (Moira); `kernels/example.s` works.
-- Next: Sean's verdict on camera and tilt, then step 2 (design.md, "Where to start").
+- Next: Sean's verdict on tilt and on free turning, then step 2 (design.md, "Where to start").
 
 ## Rules
 - **Measure before believing.** In Ascent every speed estimate was 4-5x optimistic until it
