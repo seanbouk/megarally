@@ -54,6 +54,8 @@ From 27 December:
     beams overlap
   - a dusty stage where the car kicks dust up, or a wet one where it splashes
   - maybe a car reflection on a stage that runs past fjords
+- **Two-player mode can be track only** (no canopy/top layer plane), if that's what the
+  window-masked vertical split needs. Sean finds that acceptable (27 December).
 - **Two-player options,** in order of preference: vertical split (seeing far matters more
   than seeing wide in a racer), horizontal split, or a chase mode with one screen and two
   cars until one gets too far ahead.
