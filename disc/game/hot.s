@@ -53,13 +53,26 @@ hint_tilt_ptr: .word 0
         beq.s   last_line
         rte
 
+| Two players: plane A's value and plane B's, every line.
+        .globl  hint_split, hint_split_ptr
+hint_split:
+        move.l  #0x40000010,VCTRL
+        .word   0x23F9                  | move.l (hint_split_ptr).l,(VDATA).l
+hint_split_ptr: .long 0
+        .long   VDATA
+        addq.w  #4,(hint_split_ptr+2).w
+        cmpi.w  #vst_table+704,(hint_split_ptr+2).w     | VS_N * 4
+        beq.s   last_line
+        rte
+
 last_line:                              | table used up: the next interrupt ends the view
         move.w  #view_end,0xA12006
         rte
 view_end:                               | line 208: screen off, no more line interrupts
         move.w  #0x8134,VCTRL
         move.w  #0x8004,VCTRL
-        rte
+        move.w  #0x8A0F,VCTRL           | the VDP starts counting to the next one (line 15) at line 0,
+        rte                             | which can be before the main program is ready
 
 | Line 15: screen on. The next one comes at line 31, then at every line or every second line.
         .globl  hint_top, hint_next, hint_rate, hint_none

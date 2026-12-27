@@ -16,8 +16,6 @@ typedef struct { const Seg *seg; u16 n; } Course;
 #define CAM_BACK  16          /* metres behind the car */
 #define HORIZON   56          /* screen line of a level horizon */
 #define SEGLEN    512         /* 4m in 1/128 m */
-#define DRAW      58          /* segments drawn ahead of the camera */
-#define NEAR      384         /* 3m */
 
 /* GCC calls this for structure copies; everything here is a whole number of words */
 void *memcpy(void *d, const void *s, unsigned long n) {
@@ -29,19 +27,24 @@ void *memcpy(void *d, const void *s, unsigned long n) {
 static inline s16 sn(u16 a) { return sintab[a >> 6]; }
 static inline s16 cs(u16 a) { return sintab[(u16)(a + 16384) >> 6]; }
 
+#include "paper.h"
+
 static const Course *co;
-static u16 car, seg, lap_started;
-static s32 px, pz;            /* car, 1/4096 m */
-static s32 vx, vz;            /* velocity, 1/65536 m per step */
-static u16 heading, yaw;      /* car heading, camera yaw */
-static s16 steer, lat;        /* smoothed steering; distance from the centreline, 1/128 m */
-static s16 speed;             /* forward, 1/4096 m per step */
-static s16 cam_y, ground, slope, bank_now;
-static u16 lap, race, laptime, last, best, finished;
+/* one player's car and camera; two-player mode swaps these with the other player's (swap()) */
+#define ME __attribute__((section(".player")))
+static ME u16 car, seg, lap_started, robot;       /* robot: the autopilot drives */
+static ME s32 px, pz;            /* car, 1/4096 m */
+static ME s32 vx, vz;            /* velocity, 1/65536 m per step */
+static ME u16 heading, yaw, spin;      /* car heading, camera yaw, wheels */
+static ME s16 steer, lat, along;        /* smoothed steering; distance from the centreline and along this piece, 1/128 m */
+static ME s16 speed;             /* forward, 1/4096 m per step */
+static ME s16 cam_y, ground, slope, tip, bank_now;      /* slope: smoothed; tip: right here */
+static ME u16 lap, race, laptime, last, best, finished;
+static u16 who, split_on, show;                  /* whose car the above is */
 static u16 tun = T_CAM;
-static u16 val[T_COUNT] = { 12, 4, 5, 0, 0 };      /* 6.0m, 100%, 1.25px a column, course's own, off */
-static const u16 valmax[T_COUNT] = { 18, 8, 16, 2, 1 };
-static const u16 valmin[T_COUNT] = { 7, 0, 0, 0, 0 };
+static u16 val[T_COUNT] = { 12, 4, 5, 0, 1, 0 };      /* 6.0m, 100%, 1.25px a column, course's own, no rival, off */
+static const u16 valmax[T_COUNT] = { 18, 8, 16, 2, 2, 1 };
+static const u16 valmin[T_COUNT] = { 7, 0, 0, 0, 1, 0 };
 
 /* Placeholder handling: the tyres can only push sideways so hard ('grip'), so a car turned across
    its travel slides until the grip and the engine have pulled it round. grip and power in
@@ -61,12 +64,12 @@ static s16 height[512];
 static s16 seg_y(const Seg *s) { return height[s - co->seg]; }
 static void set_heights(void) { for (u16 i = 0; i < co->n; i++) height[i] = muls(co->seg[i].y, val[T_HILL]) >> 2; }
 
-static void start(u16 cmd) {
+static __attribute__((noinline)) void start(u16 cmd) {
     co = &courses[(cmd >> 4) & 15]; car = cmd & 15;
     const Seg *s = co->seg;
     set_heights();
     seg = 0; px = s->x << 5; pz = s->z << 5;
-    vx = vz = 0; heading = yaw = s->head; steer = lat = speed = 0;
+    vx = vz = 0; heading = yaw = s->head; steer = lat = speed = along = tip = 0; spin = 0;
     cam_y = ground = seg_y(s); slope = 0; bank_now = 0;
     lap = 1; race = laptime = last = best = finished = 0;
 }
@@ -81,11 +84,11 @@ static s16 limit(s16 a) {
     return a < 0 ? -b : b;
 }
 
-static void step(u16 pad) {
+static __attribute__((noinline)) void step(u16 pad) {
     const Seg *s = &co->seg[seg];
     s16 want = 0, go = pad & P_B, stop = pad & P_A;
 
-    if (val[T_AUTO]) {        /* autopilot: aim at the centreline a few pieces ahead */
+    if (val[T_AUTO] || robot) {        /* autopilot: aim at the centreline a few pieces ahead */
         u16 a = seg + 4; if (a >= co->n) a -= co->n;
         s16 err = (s16)(co->seg[a].head - heading) - (s16)muls(lat, 6);
         want = err > 1500 ? 256 : err < -1500 ? -256 : divs(err, 6);
@@ -131,7 +134,6 @@ static void step(u16 pad) {
     px += vx >> 4; pz += vz >> 4;
 
     /* where are we along the course? */
-    s16 along = 0;
     for (u16 i = 0; i < 4; i++) {
         s16 dx = (px >> 5) - s->x, dz = (pz >> 5) - s->z, a = sn(s->head), b = cs(s->head);
         along = (muls(dx, a) + muls(dz, b)) >> 14;
@@ -155,6 +157,7 @@ static void step(u16 pad) {
             ground = y; cam_y += (y - cam_y) >> 2;
             u16 k = seg + 5; if (k >= co->n) k -= co->n;
             slope += (((seg_y(&co->seg[k]) - y0) >> 1) - slope) >> 3;
+            tip = seg_y(t) - y0;
             bank_now += (s->bank * 16 - bank_now) >> 4;
             break;
         }
@@ -176,12 +179,14 @@ static void step(u16 pad) {
     s16 off = yaw - run;
     if (off > VIEW_LIMIT) yaw = run + VIEW_LIMIT;
     if (off < -VIEW_LIMIT) yaw = run - VIEW_LIMIT;
+    spin += speed * 8;                                           /* a turn every 2.07m */
     if (!finished) { race++; laptime++; }
 }
 
 /* scroll for every line of the view, worked out a little past the bottom for the tilt */
-static s16 lvs[260];
+s16 lvs[260];
 void tilt_column(s16 *dst, const s16 *src, s16 off);       /* sub_crt.s: 88 values, every 40 bytes */
+void half_lines(s16 *vs, s16 *hs, const s16 *lvs, const s16 *lhs, s16 add);
 void copy_vs(s16 *dst, const s16 *src);
 void copy_hs(s16 *dst, const s16 *src);
 void split(s16 *even, s16 *odd, const s16 *src);
@@ -189,7 +194,7 @@ typedef struct { s32 ax, ar, dax, dar; s16 *v, *hs; const s16 *rowtab; s32 turn;
 void fill_lines(Lines *p);
 
 /* the frame is worked out here, in our own memory, while the main CPU may still have Word RAM */
-static s16 lhs[512];
+s16 lhs[512];
 static Info inf;
 
 
@@ -216,101 +221,99 @@ static void odd_line(s16 hx, s16 w, s16 side, s16 *row, s16 *scroll) {
     *row = rowtab[(r - l) >> 1]; *scroll = (l + r) >> 1;
 }
 
-static u16 set_of(u16 k) {
-    u16 side = val[T_SIDE] ? val[T_SIDE] - 1 : co->seg[k].side;
-    return (side << 8) | ((k & 1) << 7);
+/* the camera, worked out before the road so the cars can use it too */
+static s16 view_s, view_c, eye, hor;
+static s32 cam_x, cam_z;
+static __attribute__((noinline)) void view(void) {
+    view_s = sn(yaw); view_c = cs(yaw);
+    cam_x = (px >> 5) - (muls(view_s, CAM_BACK) >> 7); cam_z = (pz >> 5) - (muls(view_c, CAM_BACK) >> 7);
+    eye = cam_y + val[T_CAM] * 64;
+    hor = (HORIZON << 4) + slope * 3;                            /* looking along the slope */
 }
 
-static void road(void) {
-    s16 sy = sn(yaw), cy = cs(yaw);
-    s32 cx = (px >> 5) - (muls(sy, CAM_BACK) >> 7), cz = (pz >> 5) - (muls(cy, CAM_BACK) >> 7);
-    s16 eye = cam_y + val[T_CAM] * 64;
-    s16 hor = (HORIZON << 4) + slope * 3;                        /* looking along the slope */
-    s16 bottom = bank_now && val[T_TILT] ? 256 : VIEW_END;
-    s16 y = bottom;                                              /* lines from here down are done */
-    s16 psy = 0, psx = 0, pw = 0, pz1 = 0;
-    u16 set = 0, have = 0;
-    s16 turn = -(s16)(mulu(yaw, 1536) >> 16);                    /* the backdrop slides with the view */
+static s16 tilt_set(void) { return split_on ? 0 : val[T_TILT]; }
 
+/* what road.s works from; its offsets are at the top of that file */
+typedef struct {
+    const Seg *seg; const s16 *hgt; const Seg *end; u32 len; const Seg *seg0;
+    const u16 *sectab; const s16 *rowtab;
+    s16 cx, cz, sy, cy, hor, eye; u16 yaw; s16 turn, bottom, y; u16 set, i;
+    s16 pz, px, py, pw, pfit; u16 side;
+    s16 nz, nx, ny, nw, top;
+} Road;
+static Road rd;
+void road_loop(Road *r);
+
+/* A stretch of road that doesn't simply fit the plane: near, wide, or off to one side. */
+void odd_strip(Road *r) {
+    s16 psx = r->px, psy = r->py, pw = r->pw, nsx = r->nx, nsy = r->ny, w = r->nw, y = r->y, top = r->top, turn = r->turn;
+    u16 set = r->set;
+    s16 h = psy - nsy, ddx = 0, dr = 0;
+    if (h >= 16) {
+        s32 lim = h > 1050 ? 32767 : muls(h, 31), d = (s32)nsx - psx;
+        ddx = d > lim ? 32767 : d < -lim ? -32767 : divs(d << 10, h);
+        d = (s32)w - pw;
+        dr = d > lim ? 32767 : d < -lim ? -32767 : divs(d << 10, h);
+    }
+    s16 t = psy - ((y - 1) << 4);                    /* negative below the first piece: carry its line on */
+    /* 16.16 from here */
+    s16 base = set - (y - 1), n = y - top;
+    s32 dx32 = (s32)ddx << 6, dr32 = (s32)dr << 6;
+    s32 ax = ((s32)psx << 12) + (muls(ddx, t) << 2), ar = ((s32)pw << 12) + (muls(dr, t) << 2);
+    s16 *v = &lvs[y], *hh = &lhs[y * 2];
+    s16 r0 = ar >> 16, r1 = (ar + (muls(n - 1, dr) << 6)) >> 16, x0 = ax >> 16, x1 = (ax + (muls(n - 1, ddx) << 6)) >> 16;
+    s16 m0 = r0 + (r0 >> 3), m1 = r1 + (r1 >> 3);
+    if (set & 0x100) { m0 += r0 >> 1; m1 += r1 >> 1; }      /* with its edges */
+    if (r0 >= 2 && r1 >= 2 && r0 <= 204 && r1 <= 204 && x0 + m0 < 352 && x1 + m1 < 352 && x0 - m0 > -352 && x1 - m1 > -352) {
+    normal:;
+        Lines ln = { ax - (96L << 16), ar, dx32, dr32, v, hh, rowtab, turn, base, n - 1 };
+        fill_lines(&ln);
+    } else if (x0 - r0 >= 160 && x1 - r1 >= 160 && r0 >= OFF_W && r1 >= OFF_W) {
+        ax = (s32)(OFF_X + OFF_W) << 16; ar = (s32)OFF_W << 16; dx32 = dr32 = 0;    /* all out of sight, right */
+        goto normal;
+    } else if (x0 + r0 <= -160 && x1 + r1 <= -160 && r0 >= OFF_W && r1 >= OFF_W) {
+        ax = -((s32)(OFF_X + OFF_W) << 16); ar = (s32)OFF_W << 16; dx32 = dr32 = 0;   /* left */
+        goto normal;
+    } else if (x0 - r0 <= -160 && x1 - r1 <= -160 && x0 + r0 >= 160 && x1 + r1 >= 160) {
+        ax = 0; ar = 256L << 16; dx32 = dr32 = 0;                                   /* nothing but road */
+        goto normal;
+    } else for (; n > 0; n--) {
+        s16 row, hx, wide = ar >> 16;
+        odd_line(ax >> 16, wide < 2 ? 2 : wide, set & 0x100, &row, &hx);
+        *--v = base + row; base++;
+        *--hh = hx - 96; *--hh = turn;
+        ax += dx32; ar += dr32;
+    }
+}
+
+static __attribute__((noinline)) void road(void) {
     s16 k = seg - 5;
     if (k < 0) k += co->n;
+    rd.seg = &co->seg[k]; rd.hgt = &height[k]; rd.seg0 = co->seg; rd.end = &co->seg[co->n]; rd.len = (u32)co->n * sizeof(Seg);
+    rd.sectab = sectab; rd.rowtab = rowtab;
+    rd.cx = cam_x; rd.cz = cam_z; rd.sy = view_s; rd.cy = view_c; rd.hor = hor; rd.eye = eye; rd.yaw = yaw;
+    rd.turn = -(s16)(mulu(yaw, 1536) >> 16);                     /* the backdrop slides with the view */
+    rd.bottom = rd.y = bank_now && tilt_set() ? 256 : VIEW_END;
+    rd.set = rd.i = rd.pz = 0; rd.pfit = 2; rd.side = val[T_SIDE];
+    road_loop(&rd);
 
-    for (u16 i = 0; i < DRAW; i++) {
-        const Seg *s = &co->seg[k];
-        s16 dx = s->x - cx, dz = s->z - cz;
-        s16 z = (muls(dx, sy) + muls(dz, cy)) >> 14;
-        if (z >= NEAR && (z > pz1 || y == bottom)) {             /* until something's drawn, keep looking for the nearest piece */
-            s16 x = (muls(dx, cy) - muls(dz, sy)) >> 14;
-            s16 sc = divu((u32)FOCAL * 128 * 256, z);            /* pixels a metre, 8.8 */
-            s32 xs = muls(x, sc) >> 11;
-            if (xs > 30000) xs = 30000;
-            if (xs < -30000) xs = -30000;
-            s16 nsx = xs, nsy = hor + (s16)(muls(eye - height[k], sc) >> 11);
-            u16 ang = s->head - (s16)yaw;
-            if (ang > 32768) ang = -ang;
-            if (ang > 16384) ang = 32768 - ang;
-            u32 ws = mulu(sc, sectab[ang >> 6]) >> 14;           /* half width across the screen, 1/16 px */
-            s16 w = ws > 30000 ? 30000 : ws;
-            s16 top = (nsy + 15) >> 4;
-            if (top < VIEW_TOP) top = VIEW_TOP;
-            if (have && z > pz1 && top < y) {
-                s16 h = psy - nsy, ddx = 0, dr = 0;
-                if (h >= 16) {
-                    s32 lim = h > 1050 ? 32767 : muls(h, 31), d = (s32)nsx - psx;
-                    ddx = d > lim ? 32767 : d < -lim ? -32767 : divs(d << 10, h);
-                    d = (s32)w - pw;
-                    dr = d > lim ? 32767 : d < -lim ? -32767 : divs(d << 10, h);
-                }
-                s16 t = psy - ((y - 1) << 4);                    /* negative below the first piece: carry its line on */
-                /* 16.16 from here */
-                s16 base = set - (y - 1), n = y - top;
-                s32 dx32 = (s32)ddx << 6, dr32 = (s32)dr << 6;
-                s32 ax = ((s32)psx << 12) + (muls(ddx, t) << 2), ar = ((s32)pw << 12) + (muls(dr, t) << 2);
-                s16 *v = &lvs[y], *hh = &lhs[y * 2];
-                s16 r0 = ar >> 16, r1 = (ar + (muls(n - 1, dr) << 6)) >> 16, x0 = ax >> 16, x1 = (ax + (muls(n - 1, ddx) << 6)) >> 16;
-                s16 m0 = r0 + (r0 >> 3), m1 = r1 + (r1 >> 3);
-                if (set & 0x100) { m0 += r0 >> 1; m1 += r1 >> 1; }      /* with its edges */
-                if (r0 >= 2 && r1 >= 2 && r0 <= 204 && r1 <= 204 && x0 + m0 < 352 && x1 + m1 < 352 && x0 - m0 > -352 && x1 - m1 > -352) {
-                normal:;
-                    Lines ln = { ax - (96L << 16), ar, dx32, dr32, v, hh, rowtab, turn, base, n - 1 };
-                    fill_lines(&ln);
-                } else if (x0 - r0 >= 160 && x1 - r1 >= 160 && r0 >= OFF_W && r1 >= OFF_W) {
-                    ax = (s32)(OFF_X + OFF_W) << 16; ar = (s32)OFF_W << 16; dx32 = dr32 = 0;    /* all out of sight, right */
-                    goto normal;
-                } else if (x0 + r0 <= -160 && x1 + r1 <= -160 && r0 >= OFF_W && r1 >= OFF_W) {
-                    ax = (s32)-(OFF_X + OFF_W) << 16; ar = (s32)OFF_W << 16; dx32 = dr32 = 0;   /* left */
-                    goto normal;
-                } else if (x0 - r0 <= -160 && x1 - r1 <= -160 && x0 + r0 >= 160 && x1 + r1 >= 160) {
-                    ax = 0; ar = 256L << 16; dx32 = dr32 = 0;                                   /* nothing but road */
-                    goto normal;
-                } else for (; n > 0; n--) {
-                    s16 row, hx, wide = ar >> 16;
-                    odd_line(ax >> 16, wide < 2 ? 2 : wide, set & 0x100, &row, &hx);
-                    *--v = base + row; base++;
-                    *--hh = hx - 96; *--hh = turn;
-                    ax += dx32; ar += dr32;
-                }
-                y = top;
-            }
-            have = 1; psy = nsy; psx = nsx; pw = w; pz1 = z;
-            if (y <= VIEW_TOP) break;
-        } else if (have && y < bottom) break;                    /* the road doubles back */
-        s16 hop = i > 36 ? 4 : i > 20 ? 2 : 1;                   /* far off, fewer pieces will do */
-        i += hop - 1;
-        set = set_of(k);
-        k += hop; if (k >= (s16)co->n) k -= co->n;
-    }
-    s16 lasthx = y < bottom ? lhs[y * 2 + 1] : 0, *v = &lvs[y], *h = &lhs[y * 2];
-    for (; y > VIEW_TOP; ) { y--; *--v = -y; *--h = lasthx; *--h = turn; }   /* sky: the see-through rows */
+    s16 y = rd.y;
+    s16 lasthx = y < rd.bottom ? lhs[y * 2 + 1] : 0, *v = &lvs[y], *h = &lhs[y * 2];
+    s16 sky = split_on ? 128 : 0;                                /* split: sky-coloured rows, as there's no backdrop */
+    for (; y > VIEW_TOP; ) { y--; *--v = sky - y; *--h = lasthx; *--h = rd.turn; }   /* sky: the see-through rows */
 
     /* the backdrop's horizon is at row 256 of its plane */
     inf.sky[0] = 256 - (hor >> 4);
 }
 
 static void tilt(void) {
-    s16 k = muls(bank_now >> 4, val[T_TILT]) >> 4;               /* 1/16 pixel per column */
+    s16 k = muls(bank_now >> 4, tilt_set()) >> 4;               /* 1/16 pixel per column */
     inf.tilt_now = k;
-    inf.tilted = k != 0;
+    inf.mode = split_on ? M_SPLIT : k ? M_TILT : M_FLAT;
+    if (split_on) {                                              /* each player's half is 160 wide */
+        half_lines(&FR->vst[who], &FR->hs[VIEW_TOP * 2 + who], &lvs[VIEW_TOP], &lhs[VIEW_TOP * 2], who ? 80 : -80);
+        return;
+    }
     if (!k) {
         copy_vs(FR->vs, &lvs[VIEW_TOP]);
         return;
@@ -331,17 +334,136 @@ static void tilt(void) {
 static u16 mark;
 static u16 lapse(void) { u16 now = STOPWATCH & 0xFFF, d = (now - mark) & 0xFFF; mark = now; return d; }
 
+/* ---- the cars */
+static Pose pose[2];
+static u16 draw_these, ticks_cars;
+u16 drawn;                        /* bit 0: first buffer, bit 1: second */
+
+/* called often while the road is worked out: draw the cars as soon as Word RAM is ours. The chip then
+   works in Word RAM while the road carries on in our own memory, so neither slows the other. */
+void cars_when_ready(void) {
+    if (drawn || !(MEMMODE & 2)) return;
+    u16 t = STOPWATCH;
+    drawn = 1;
+    chip_begin();
+    for (u16 i = 0; i < 2; i++) if (draw_these >> i & 1) draw_car(&pose[i], i);
+    ticks_cars += (STOPWATCH - t) & 0xFFF;
+}
+
+static u16 rival_t;
+static s16 lean(void) { return tilt_set() ? muls(muls(bank_now >> 4, tilt_set()), 5) >> 1 : 0; }     /* the view's tilt, as an angle */
+static void my_car(u16 b, s16 x) {
+    Pose *p = &pose[b];
+    s16 cam = val[T_CAM];
+    p->yaw = heading - yaw; p->cam = atantab[cam << 3];          /* height over 16m */
+    p->pitch = muls(tip, 20) - muls(slope, 8);                /* against the camera's own slope */
+    p->roll = lean();
+    p->spin = spin; p->steer = steer * 20; p->size = 4096;
+    /* 16 pixels a metre at the car; its middle is 9 pixels above the ground */
+    inf.car[b].x = x - 32;
+    inf.car[b].y = HORIZON + ((slope * 3) >> 4) + cam * 8 + ((cam_y - ground) >> 3) - 41;
+    inf.car[b].show = 1;
+    draw_these |= 1 << b;
+}
+
+/* a stand-in rival: drifts between 4m and 36m ahead of us along the course, just to look at */
+static void rival(void) {
+    rival_t++;
+    s16 d = (rival_t & 1023) - 512; if (d < 0) d = -d;
+    s16 on = 512 + d * 8 + along;
+    u16 k = seg + (on >> 9);
+    if (k >= co->n) k -= co->n;
+    const Seg *s = &co->seg[k], *t = k + 1 == co->n ? co->seg : s + 1;
+    on &= 511;
+    s16 side = 180;                                              /* 1.4m right of the middle */
+    s16 dx = s->x + (muls(t->x - s->x, on) >> 9) + (muls(cs(s->head), side) >> 14) - cam_x;
+    s16 dz = s->z + (muls(t->z - s->z, on) >> 9) - (muls(sn(s->head), side) >> 14) - cam_z;
+    s16 h = height[k] + (muls(height[t - co->seg] - height[k], on) >> 9);
+    s16 z = (muls(dx, view_s) + muls(dz, view_c)) >> 14, x = (muls(dx, view_c) - muls(dz, view_s)) >> 14;
+    inf.car[1].show = 0;
+    if (z < 1200) return;
+    s16 sc = divu((u32)FOCAL * 128 * 256, z);
+    s16 sx = 160 + (muls(x, sc) >> 15), y = (hor + (s16)(muls(eye - h, sc) >> 11)) >> 4;
+    if (sx < -32 || sx > 352) return;
+    Pose *p = &pose[1];
+    u16 head = s->head + (s16)(muls(t->head - s->head, on) >> 9);
+    p->yaw = head - yaw - direction(x, z);                       /* seen from the side when off to one side */
+    p->cam = direction(eye - h, z);
+    p->pitch = muls(height[t - co->seg] - height[k], 20) - muls(slope, 8);
+    p->roll = lean();
+    p->spin = rival_t * 3000; p->steer = 0; p->size = sc;
+    inf.car[1].x = sx - 32; inf.car[1].y = y - 32 - (muls(sc, 9) >> 12);
+    inf.car[1].show = 1;
+    draw_these |= 2;
+}
+
+/* ---- the turntable: no road, just cars to turn over */
+static u16 show_cars, show_hold;
+static void turntable(u16 pad, u16 hit) {
+    static u16 a, b, c;
+    if (hit & CMD_START) { a = 28000; b = c = 0; show_cars = 1; show_hold = 0; }
+    if (hit & P_C) show_cars = 3 - show_cars;
+    if (pad & (P_LEFT | P_RIGHT | P_UP | P_DOWN | P_A | P_B)) show_hold = 1;
+    if (!show_hold) a += 200;
+    if (pad & P_LEFT) a -= 400;
+    if (pad & P_RIGHT) a += 400;
+    if (pad & P_UP) b -= 400;
+    if (pad & P_DOWN) b += 400;
+    if (pad & P_A) c -= 400;
+    if (pad & P_B) c += 400;
+    for (u16 i = 0; i < 2; i++) {
+        Pose *p = &pose[i];
+        p->yaw = i ? -a : a; p->pitch = b; p->roll = c; p->cam = 3700; p->spin += 1500; p->steer = 0; p->size = 4096;
+        inf.car[i].x = (show_cars == 1 ? 160 : i ? 224 : 96) - 32; inf.car[i].y = 90;
+        inf.car[i].show = i < show_cars;
+    }
+    draw_these = show_cars == 1 ? 1 : 3;
+    for (s16 y = VIEW_TOP; y < VIEW_END; y++) {                  /* plain grass, its road out of sight */
+        lvs[y] = y < 88 ? -y : OFF_W - y;
+        lhs[y * 2] = 0; lhs[y * 2 + 1] = OFF_X + OFF_W - 96;
+    }
+    inf.sky[0] = 256 - 88;
+}
+
+extern u16 __player[], __player_end[];
+static u16 other[64];
+static void swap(void) {
+    u16 *b = other;
+    for (u16 *a = __player; a < __player_end; a++, b++) { u16 t = *a; *a = *b; *b = t; }
+    who ^= 1;
+}
+
+static void stats(Info *f) {
+    f->speed = muls(speed < 0 ? -speed : speed, 45) >> 10;       /* 50 steps a second, /4096, x3.6 */
+    f->lap = lap; f->race = race; f->laptime = laptime; f->last = last; f->best = best;
+    f->finished = finished;
+}
+
 int main(void) {
     Info *f = &inf;
     u16 token = COMCMD[4];
+    chip_setup();
     start(0);
     for (;;) {
         while (COMCMD[4] == token) ;                             /* until the main CPU wants another frame */
         token = COMCMD[4];
         lapse();
         u16 cmd = COMCMD[0], pad = COMCMD[1], hit = COMCMD[2], n = COMCMD[3];
-        if (cmd & CMD_START) { start(cmd); lap_started = 0; n = 1; }
-        if (pad & P_C) {                                         /* settings only while C is held */
+        if (cmd & CMD_START) {
+            split_on = (cmd & CMD_SPLIT) != 0; show = (cmd & CMD_SHOW) != 0;
+            who = 0; n = 1;
+            start(cmd); lap_started = 0; robot = 0;
+            inf.car[0].show = inf.car[1].show = 0;
+            if (split_on) {
+                swap(); start(cmd); lap_started = 0; robot = 1;
+                car = car == 2 ? 0 : car + 1;
+                seg = 3; px = co->seg[3].x << 5; pz = co->seg[3].z << 5;
+                swap();
+            }
+        }
+        draw_these = drawn = 0; ticks_cars = 0;
+        if (show) turntable(pad, hit | (cmd & CMD_START));
+        else if (pad & P_C) {                                         /* settings only while C is held */
             if (hit & P_RIGHT) tun = tun + 1 == T_COUNT ? 0 : tun + 1;
             if (hit & P_LEFT) tun = tun ? tun - 1 : T_COUNT - 1;
             if (hit & P_UP && val[tun] < valmax[tun]) val[tun]++;
@@ -350,27 +472,34 @@ int main(void) {
             pad &= ~(P_LEFT | P_RIGHT);
         }
         if (n > 4) n = 4;
-        while (n--) step(pad);
-
-        u16 rel = heading - yaw, flip = rel > 32768;
-        if (flip) rel = -rel;
-        f->car_flip = flip;
-        f->car_frame = (rel + 256) >> 9;
-        /* 16 pixels a metre at the car; its ground point is line 34 of 48 */
-        f->car_x = 160 - 32;
-        f->car_y = HORIZON + ((slope * 3) >> 4) + val[T_CAM] * 8 + ((cam_y - ground) >> 3) - 34;
-        f->speed = muls(speed < 0 ? -speed : speed, 45) >> 10;   /* 50 steps a second, /4096, x3.6 */
-        f->lap = lap; f->race = race; f->laptime = laptime; f->last = last; f->best = best;
-        f->finished = finished; f->tun = tun;
+        for (u16 i = n; i && !show; i--) step(who ? 0 : pad);
+        if (!who) stats(f);
+        f->tun = tun;
         for (u16 i = 0; i < T_COUNT; i++) f->tunval[i] = val[i];
+        if (split_on) {                                          /* both cars move every frame; the halves are drawn in turn */
+            swap();
+            for (u16 i = n; i; i--) step(who ? 0 : pad);
+            if (!who) stats(f);
+        }
+        if (!show) {
+            view();
+            my_car(split_on ? who : 0, split_on ? 80 + who * 160 : 160);
+            if (!split_on) { if (val[T_CARS] == 2) rival(); else inf.car[1].show = 0; }
+        }
         f->ticks_sim = lapse();
-        road();
-        f->ticks_road = lapse();
+        if (!show) road();
+        f->ticks_road = lapse() - ticks_cars;
         while (!(MEMMODE & 2)) ;                                 /* now we need Word RAM */
+        cars_when_ready();
+        f->ticks_cars = ticks_cars;
+        f->car[0].fresh = draw_these & 1; f->car[1].fresh = draw_these >> 1;
         lapse();
         tilt();
-        copy_hs(&FR->hs[VIEW_TOP * 2], &lhs[VIEW_TOP * 2]);
+        if (!split_on) copy_hs(&FR->hs[VIEW_TOP * 2], &lhs[VIEW_TOP * 2]);
         f->ticks_tilt = lapse();
+        while (!chip_idle) ;                                     /* the chip must finish before Word RAM goes back */
+        f->ticks_wait = lapse();
+        f->ticks_chip = (chip_stopped - chip_t0) & 0xFFF; f->jobs = njobs;
         FR->i = *f;
         MEMMODE |= 1;                                            /* give Word RAM back */
         while (MEMMODE & 2) ;

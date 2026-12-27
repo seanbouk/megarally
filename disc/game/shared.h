@@ -12,21 +12,25 @@ typedef unsigned int u32; typedef signed int s32;
 #define LAPS       3
 
 /* settings, changed by holding C: left/right picks one, up/down changes it */
-enum { T_CAM, T_HILL, T_TILT, T_SIDE, T_AUTO, T_COUNT };
+enum { T_CAM, T_HILL, T_TILT, T_SIDE, T_CARS, T_AUTO, T_COUNT };
+
+#define CARBUF     0x5000     /* the two 64x64 car pictures, from the start of Word RAM */
 
 typedef struct {
-    u16 tilted;               /* 1: use vst (column mode), 0: use vs */
+    u16 mode;                 /* how the view is scrolled: */
+#define M_FLAT 0              /*   one value a line, from vs */
+#define M_TILT 1              /*   20 columns every second line, from vst */
+#define M_SPLIT 2             /*   two players: a value for each plane every line, at the start of vst */
     s16 tilt_now;             /* 1/16 pixel per column */
     s16 sky[20];              /* backdrop vertical scroll per column (only [0] when flat) */
-    s16 car_x, car_y;         /* top left of the 64x48 car on screen */
-    u16 car_frame, car_flip;
+    struct { s16 x, y; u16 show, fresh; } car[2];     /* top left of each 64x64 car; fresh: redrawn this frame */
     u16 speed;                /* km/h */
     u16 lap;                  /* 1..LAPS */
     u16 race, laptime, last, best;     /* in 50ths of a second; 0 = none yet */
     u16 finished;
     u16 tun, tunval[T_COUNT];
-    u16 ticks_sim, ticks_road, ticks_tilt;   /* sub CPU stopwatch, 30.72us each */
-    u16 pad[2];
+    u16 ticks_sim, ticks_road, ticks_tilt, ticks_cars;   /* sub CPU stopwatch, 30.72us each */
+    u16 ticks_chip, ticks_wait, jobs, pad;        /* chip: first job to last; wait: time we stood waiting for it */
 } Info;                       /* a whole number of longs */
 
 typedef struct {
@@ -39,6 +43,8 @@ typedef struct {
 /* main -> sub, in the command registers. Word 4 counts up when the others are ready: the sub CPU
    starts on the next frame then, before the main CPU has finished with Word RAM. */
 #define CMD_START 0x8000      /* word 0: start a race: | course << 4 | car */
+#define CMD_SPLIT 0x4000      /* with CMD_START: two players */
+#define CMD_SHOW  0x2000      /* with CMD_START: no race, just the car to look at */
 /* word 1: pad held, word 2: pad newly pressed, word 3: vblanks since the last frame */
 enum { P_UP = 1, P_DOWN = 2, P_LEFT = 4, P_RIGHT = 8, P_B = 16, P_C = 32, P_A = 64, P_START = 128 };
 

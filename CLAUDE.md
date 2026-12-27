@@ -14,22 +14,23 @@ hardware.
 - `docs/lessons-from-ascent.md`: what the previous Mega CD spike (a Descent demake) measured.
 - `docs/cars.md`: the car collection and how each should drive.
 - `docs/dev-setup.md`: build, run and test.
-- `docs/how-it-works.md`: how the code, memory and frame timing are arranged, how to test it, and
-  step 2 in detail.
+- `docs/how-it-works.md`: how the code, memory and frame timing are arranged, and how to test it.
 
 ## State (27 December 2026)
 - Step 1 of the plan is built: `run.bat` boots to the arcade grid (3 cars x 5 test courses),
   with a driveable road, hills, tilt, roadside changes, race and lap timers, live settings and
   an autopilot. All five courses hold 50fps in Genesis Plus GX. Not yet run on hardware.
 - `disc/game/` is the game: `sub.c` (car, road and tilt tables), `main.c` (grid, timers, VDP),
-  `hot.s` (line interrupts), `shared.h` (the frame passed between the CPUs).
-  `tools/gen_game.py` makes the placeholder art and the courses.
+  `hot.s` (line interrupts), `road.s` (the road loop), `paper.h` (the printed car on the graphics
+  chip), `shared.h` (the frame passed between the CPUs). `tools/gen_game.py` makes the placeholder
+  art and the courses, `tools/gen_car.py` the car's panels.
 - `tools/cost.sh` measures every course headless with the autopilot. Run it after any change to
   the road or tilt code.
 - `harness/` runs 68000 routines on a cycle-exact core (Moira); `kernels/example.s` works.
 - Step 1 is accepted: Sean is happy with the look of the road, cornering and free turning. Game
   feel waits for step 3.
-- Next: step 2 (design.md, "Where to start").
+- Step 2 is built: printed car in the race, stand-in rival, two-player split, copying test, results in
+  design.md ("Step 2 results"). Next: Sean's verdict, then step 3 (handling, rivals, medals, saving).
 
 ## Rules
 - **Measure before believing.** In Ascent every speed estimate was 4-5x optimistic until it

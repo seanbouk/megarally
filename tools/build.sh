@@ -18,6 +18,7 @@ rm -rf "$WORK"; mkdir -p "$WORK/gen" "$WORK/disc_root"
 cp -r "$ROOT/disc/." "$WORK/"
 cd "$WORK"
 python3 "$ROOT/tools/gen_game.py" gen
+python3 "$ROOT/tools/gen_car.py" gen
 
 P=m68k-linux-gnu-
 CC="${P}gcc -m68000 -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fno-pic -nostdlib -Wall -Wextra -Igame -Igen"
@@ -25,22 +26,22 @@ $CC -c game/main.c -o gen/main.o
 $CC -c game/hot.s -o gen/hot.o
 $CC -c game/sub.c -o gen/sub.o
 $CC -c game/sub_crt.s -o gen/sub_crt.o
+$CC -c game/road.s -o gen/road.o
 for x in main:hot sub:sub_crt; do
   n=${x%%:*}
-  ${P}ld -z noexecstack -T game/$n.ld -o gen/$n.elf gen/${x##*:}.o gen/$n.o
+  ${P}ld -z noexecstack -T game/$n.ld -o gen/$n.elf gen/${x##*:}.o gen/$n.o $([ $n = sub ] && echo gen/road.o)
   ${P}objcopy -O binary gen/$n.elf gen/$n.bin
   ${P}nm -n gen/$n.elf > gen/$n.sym
   echo "$n.bin: $(stat -c %s gen/$n.bin) bytes"
 done
-# GAME.BIN, loaded to Word RAM: the main program in the first 64KB (then reused for frames), the art
-# in the next 64KB, and the car frames from 128KB (one VDP copy can't cross a 128KB boundary)
+# GAME.BIN, loaded to Word RAM: the main program in the first 32KB (then reused for each frame's data),
+# the car's printed panels (they stay there for the graphics chip), then the art from 64KB
 python3 - <<'PY'
 m = open('gen/main.bin', 'rb').read()
 assert len(m) <= 0x7000, 'main program too big'
 a = open('gen/art.bin', 'rb').read()
 assert len(a) <= 0x10000, 'art too big'
-g = m.ljust(0x10000, b'\0') + a.ljust(0x10000, b'\0') + open('gen/cars.bin', 'rb').read()
-assert len(g) <= 0x40000, 'Word RAM full'
+g = m.ljust(0x8000, b'\0') + open('gen/stamps.bin', 'rb').read().ljust(0x6000, b'\0') + open('gen/maps.bin', 'rb').read().ljust(0x2000, b'\0') + a
 open('disc_root/GAME.BIN', 'wb').write(g)
 PY
 cp gen/sub.bin disc_root/SUB.BIN

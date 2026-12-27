@@ -81,3 +81,105 @@ copy_vs:
         move.l  (%a0)+,(%a1)+
         .endr
         rts
+
+| ---- the graphics chip's job queue (paper.h). A job: map, start, offset, width, height, trace
+        .globl  chip_done, chip_kick
+chip_done:                              | level 1 interrupt: a job has finished
+        movem.l %a0-%a1,-(%sp)
+        move.l  job_next,%a0
+        cmpa.l  job_end,%a0
+        beq.s   1f
+        bsr.s   launch
+        movem.l (%sp)+,%a0-%a1
+        rte
+1:      move.w  #1,chip_idle
+        move.w  0xFF800C,chip_stopped
+        movem.l (%sp)+,%a0-%a1
+        rte
+launch: lea     0xFF805A,%a1
+        move.w  (%a0)+,(%a1)
+        move.l  (%a0)+,4(%a1)
+        move.l  (%a0)+,8(%a1)
+        move.w  (%a0)+,12(%a1)          | writing the trace address starts it
+        move.l  %a0,job_next
+        rts
+chip_kick:
+        move.w  %sr,-(%sp)
+        ori.w   #0x0700,%sr
+        tst.w   chip_idle
+        beq.s   1f
+        clr.w   chip_idle
+        move.l  job_next,%a0
+        bsr.s   launch
+1:      move.w  (%sp)+,%sr
+        rts
+
+| void clear_buf(void *end): 2KB
+        .globl  clear_buf
+clear_buf:
+        move.l  4(%sp),%a0
+        movem.l %d2-%d7/%a2-%a6,-(%sp)
+        moveq   #0,%d0
+        .irp    r, %d1,%d2,%d3,%d4,%d5,%d6,%d7,%a1,%a2,%a3,%a4,%a5
+        move.l  %d0,\r
+        .endr
+        .rept   39                      | 13 longs each
+        movem.l %d0-%d7/%a1-%a5,-(%a0)
+        .endr
+        movem.l %d0-%d4,-(%a0)
+        movem.l (%sp)+,%d2-%d7/%a2-%a6
+        rts
+
+| void trace_lines(void *t, s32 *p, u16 n)
+        .globl  trace_lines
+trace_lines:
+        move.l  4(%sp),%a0
+        move.l  8(%sp),%a1
+        movem.l %d2-%d5,-(%sp)
+        movem.l (%a1),%d0-%d4
+        move.w  30(%sp),%d5             | in at the right place for eight lines a time round
+        neg.w   %d5
+        and.w   #7,%d5
+        add.w   %d5,%d5
+        add.w   %d5,%d5
+        move.w  %d5,%a1
+        add.w   %d5,%d5
+        add.w   %d5,%a1                 | 12 bytes of code a line
+        move.w  30(%sp),%d5
+        subq.w  #1,%d5
+        lsr.w   #3,%d5
+        jmp     1f(%pc,%a1.w)
+1:      .rept   8
+        move.l  %d0,(%a0)+              | u, then v over its fraction, then the steps over that
+        move.l  %d1,-2(%a0)
+        move.l  %d2,(%a0)+
+        add.l   %d3,%d0
+        add.l   %d4,%d1
+        .endr
+        dbra    %d5,1b
+        movem.l (%sp)+,%d2-%d5
+        rts
+
+| two players: void half_lines(s16 *vs, s16 *hs, const s16 *lvs, const s16 *lhs, s16 add): one plane's
+| values for 176 lines, leaving the other plane's alone
+        .globl  half_lines
+half_lines:
+        move.l  %a2,-(%sp)
+        move.l  8(%sp),%a0
+        move.l  16(%sp),%a1
+        .rept   176
+        move.w  (%a1)+,(%a0)+
+        addq.l  #2,%a0
+        .endr
+        move.l  12(%sp),%a0
+        move.l  20(%sp),%a1
+        move.w  26(%sp),%d1
+        .rept   176
+        addq.l  #2,%a1
+        move.w  (%a1)+,%d0
+        add.w   %d1,%d0
+        move.w  %d0,(%a0)+
+        addq.l  #2,%a0
+        .endr
+        move.l  (%sp)+,%a2
+        rts

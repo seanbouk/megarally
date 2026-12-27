@@ -1,15 +1,17 @@
 # How the current build works
 
 For whoever picks this up next. `docs/design.md` says what we want and what was measured;
-this says how the code is arranged. Correct as of 27 December 2026, end of step 1.
+this says how the code is arranged. Correct as of 27 December 2026, end of step 2.
 
 ## One frame
 1. Vblank: the main CPU sees the sub CPU has returned Word RAM. It reads the pad, puts the inputs
    in the command registers and adds one to word 4. That tells the sub CPU to start the next frame.
 2. The main CPU copies the scroll tables to work RAM, copies the line scroll table and the car
-   picture to VRAM, then hands Word RAM back. Timers and sprites come after that.
+   pictures to VRAM, then hands Word RAM back. Timers and sprites come after that.
 3. Meanwhile the sub CPU moves the car (`step`) and works out the road (`road`) in its own memory.
-   It then waits for Word RAM, writes the tables (`tilt`, `copy_hs`) and returns it.
+   The road loop checks for Word RAM on every piece; when it arrives, `cars_when_ready` sets up the
+   car's panels and starts the graphics chip, then the road carries on while the chip draws. At the
+   end it writes the tables (`tilt`, `copy_hs`), waits for the chip if need be, and returns Word RAM.
 4. During the view (lines 32-207) line interrupts in `hot.s` own the VDP. **The main CPU must not
    touch the VDP then**: the flat-road interrupt relies on the scroll address staying put.
 
@@ -26,12 +28,28 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - Tilt: each 16-pixel column shows the line above or below, by an amount that grows from the middle.
 - The backdrop is plane A. The timers and the grid are on the window plane.
 
+## The printed car
+- `gen_car.py` draws one picture per panel (as 32x32 stamps, one map each) and `panels.h`, which
+  says where each sits on the car. See-through surrounds cut out the shapes.
+- `draw_car` in `paper.h` turns yaw, pitch, roll, size and wheel angles into screen directions. Each
+  panel facing us becomes a job: a rectangle of the 64x64 buffer and, per line, a start point and
+  step through its picture. The fixed panel order is right from every angle.
+- Jobs queue. The chip's interrupt (`chip_done`) starts the next one.
+- Colours 2-13 only: the rival shares palette 3 with the timers.
+- On screen a car is 16 sprites, 8 pixels wide each, because the buffer's tiles run down columns.
+
+## Two players
+- `swap()` exchanges everything marked `ME` in `sub.c` with the other player's copy. Both cars move
+  every frame; roads and car pictures are done for one player a frame, in turn.
+- `half_lines` writes one plane's scroll values and leaves the other's, so each half keeps its last view.
+
 ## Memory
 | Where | What |
 |---|---|
 | Word RAM 0x200000 (sub: 0x080000) | the frame (`Frame` in `shared.h`), under 5KB. Holds the main program while loading |
-| Word RAM +0x10000 | art, only needed while loading, so 64KB is free afterwards |
-| Word RAM +0x20000 to +0x38600 | the 65 car pictures |
+| Word RAM +0x1800 / +0x5000 | the chip's line tables / the two car buffers |
+| Word RAM +0x8000 / +0xE000 | the car's panel pictures / their maps |
+| Word RAM +0x10000 | art, needed for loading and after the copying test. +0x20000 up is free (128KB) |
 | Sub CPU 0x6000 | boot program and file loader. The game starts at 0x10000, stack at 0x7FFF0 |
 | Main work RAM 0xFF8000 | main program and tables. 0xFF1000-0xFF7FFF is free |
 | VRAM 0x0000-0xA7FF | tiles (1,344; `gen_game.py` prints how many are used) |
@@ -48,17 +66,15 @@ Palettes: 0 road, 1 backdrop, 2 car, 3 text.
   sub CPU's times (30.72us units), main CPU % busy and dropped frames.
 - `retro_run.py` also runs under Windows Python with RetroArch's own core
   (`C:/RetroArch-Win64/cores/genesis_plus_gx_libretro.dll`), to check exactly what Sean sees.
+- `cost.sh` runs the courses side by side; `CARS=2` adds the rival (from Windows set `WSLENV=CARS`).
+- `tools/road_bench.py` times the road on the 68000 harness and checks its output against a saved
+  reference. Save one before changing `road.s`.
+- The tests page: press C on the grid (about frame 1410), then down and Start.
 - `cost.sh` with the autopilot never drives wildly. Use `slide_test.sh` as well.
 
-## Step 2, in detail
-1. **Copying per frame:** find how many KB fit between line 208 and line 15 of the next frame, from
-   Word RAM and from work RAM. Start at line 208 to use the blank rows.
-2. **Printed car on the graphics chip:** time 8 skewed panels into a 64x64 buffer, then two cars. It
-   needs Word RAM in 2M mode and owned by the sub CPU, which is also when the tables are written,
-   so check how long the chip can run before the main CPU needs it back. Genesis Plus GX doesn't
-   slow the chip when the sub CPU uses Word RAM, so real hardware may be up to about 2x slower.
-3. **Two-player split:** player 1 on plane A, player 2 on plane B, the window hiding plane A on the
-   right. The timers use the window now and the backdrop uses plane A, so both must move. Needs two
-   vertical scroll values a line, and two roads worked out per frame: at about 10ms each that's the
-   whole sub CPU frame, so 25fps or much faster road code. Untested: how the window behaves.
-4. **Line interrupt cost** is only known as part of the main CPU totals (32% flat, 61% tilted).
+## Traps found in step 2
+- The VDP loads its line-interrupt counter at line 0, so the setting for the first interrupt must be
+  written before then, not just before that interrupt. `view_end` does it.
+- The VDP's "in the border" flag is always set while the screen is off. Use the line counter.
+- In tilted views the main CPU is short of time between frames, so the timer rows are redrawn in turn.
+  `cost.sh` prints the line it was ready by.

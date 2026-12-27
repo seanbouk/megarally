@@ -7,9 +7,9 @@
 
 #define WORDRAM ((u8 *)0x200000)
 #define ART     (WORDRAM + 0x10000)
-#define CARS    (WORDRAM + 0x20000)       /* 65 frames of 1536 bytes; they stay here */
 #define VCTRL   (*(volatile u16 *)0xC00004)
 #define VCTRL32 (*(volatile u32 *)0xC00004)
+#define HV      (*(volatile u16 *)0xC00008)
 #define VDATA   (*(volatile u16 *)0xC00000)
 #define VDATA32 (*(volatile u32 *)0xC00000)
 #define MEMMODE (*(volatile u8 *)0xA12003)
@@ -17,7 +17,9 @@
 #define COMCMD  ((volatile u16 *)0xA12010)
 
 /* VRAM */
-#define MASK_TILE (CAR_TILE + 48)     /* 8 black tiles */
+/* CAR_TILE: two cars of 64 tiles, each running down 8 columns */
+#define MASK_TILE (CAR_TILE + 128)    /* 8 black tiles */
+#define CLEAR_TILE (MASK_TILE + 8)
 #define V_HS    0xA800
 #define V_SPR   0xAC00
 #define V_WIN   0xB000
@@ -31,13 +33,15 @@ extern volatile u16 vblanks, pad_held, pad_hit;
 extern u8 hint_top[], hint_none[];
 extern s16 vs_table[], vst_table[];
 extern volatile u16 hint_ptr, hint_tilt_ptr, hint_next, hint_rate;
-extern u8 hint_flat[], hint_tilt[];
+extern volatile u32 hint_split_ptr;
+extern u8 hint_flat[], hint_tilt[], hint_split[];
 void copy_longs(void *dst, const void *src, u16 longs);
 u16 idle_wait(void);
 
 static u16 idle_max, busy, drops;
 static u16 best_race[NCARS][NCOURSES];
-u16 cost[5];                       /* for headless runs: see tools/cost.sh */
+u16 cost[10];                      /* for headless runs: see tools/cost.sh */
+static u16 spr[80 * 4];
 static u16 sel_car, sel_course;
 
 static void dma(u32 src, u16 dst, u16 words) {
@@ -105,17 +109,22 @@ static u16 car_pals[NCARS][16];
 static void grab_pals(void) { u32 len; const u8 *p = blob(7, &len); copy_longs(car_pals, p, len >> 2); }
 
 /* ---- arcade grid */
-static void menu(void) {
+static void page(void) {            /* a blank text page */
     VCTRL = 0x8004; VCTRL = 0x8134;
     VCTRL = 0x8F02; VCTRL = 0x8B03; VCTRL = 0x921C;
     VCTRL32 = VRAM((u32)V_SPR); VDATA32 = 0; VDATA32 = 0;
     clear_window();
+}
+
+static u16 menu(void) {             /* 1: tests wanted */
+    page();
     at(15, 3); str("MEGA RALLY");
     at(12, 5); str("ARCADE - 3 LAPS");
     for (u16 c = 0; c < NCARS; c++) { at(13 + c * 9, 8); str(car_names[c]); }
     at(3, 22); str("D-PAD CHOOSE   START DRIVE");
     at(3, 24); str("B GO   A BRAKE   START BACK HERE");
     at(3, 25); str("HOLD C AND D-PAD: SETTINGS");
+    at(3, 26); str("PRESS C HERE: TESTS");
     VCTRL = 0x8174;
     for (;;) {
         for (u16 r = 0; r < NCOURSES; r++) {
@@ -132,7 +141,8 @@ static void menu(void) {
         if (hit & P_DOWN && sel_course < NCOURSES - 1) sel_course++;
         if (hit & P_LEFT && sel_car) sel_car--;
         if (hit & P_RIGHT && sel_car < NCARS - 1) sel_car++;
-        if (hit & (P_START | P_A | P_B)) break;
+        if (hit & P_C) return 1;
+        if (hit & (P_START | P_A | P_B)) return 0;
     }
 }
 
@@ -140,27 +150,66 @@ static void menu(void) {
 static u16 pct(u16 ticks) { return divu(mulu(ticks, 100), 651); }     /* 651 x 30.72us = one PAL frame */
 
 static void hud(const Info *f) {
-    static const char *const names[T_COUNT] = { "CAM ", "HILL", "TILT", "SIDE", "AUTO" };
+    static const char *const names[T_COUNT] = { "CAM ", "HILL", "TILT", "SIDE", "CARS", "AUTO" };
+    static u16 turn;                                /* tilted views are short of time: a row each frame in turn */
+    turn ^= 1;
+    if (f->mode != M_TILT || turn) {
     at(0, 2); str("RACE "); time(f->race); str(" LAP "); time(f->laptime);
     str(" TOP "); time(f->best); ch(' ');
     if (f->finished) str("END"); else { ch('0' + f->lap); ch('/'); ch('0' + LAPS); }
+    }
+    if (f->mode == M_TILT && turn) return;
     at(0, 3); num(f->speed, 3, ' '); str("KMH ");
     str(names[f->tun]); ch(' '); num(f->tunval[f->tun], 2, ' ');
-    str(" SUB"); num(pct(f->ticks_sim + f->ticks_road + f->ticks_tilt), 3, ' ');
+    str(" SUB"); num(pct(f->ticks_sim + f->ticks_road + f->ticks_tilt + f->ticks_cars), 3, ' ');
     str("% MAIN"); num(busy, 3, ' '); str("% DROP"); num(drops, 3, ' ');
 }
 
-static void race(void) {
-    static u16 tilted;
+static void ms(u16 ticks) {         /* 30.72us each -> n.n ms */
+    u16 t = divu(mulu(ticks, 315), 1024);
+    num(divu(t, 10), 2, ' '); ch('.'); ch('0' + modu(t, 10));
+}
+static void hud_show(const Info *f) {
+    at(0, 2); str("PANELS "); num(f->jobs, 2, ' '); str("  SET UP"); ms(f->ticks_cars); str("MS  CHIP"); ms(f->ticks_chip); str("MS");
+    at(0, 3); str("D-PAD A B TURN   C 1-2 CARS   DROP"); num(drops, 4, ' ');
+}
+
+/* the sprite table: the mask first (it must win), then 16 strips of 8 pixels a car */
+static void sprites(const Info *f) {
+    u16 *s = spr, n = 1;
+    if (f->mode == M_TILT) for (u16 i = 0; i < 6; i++) {        /* column scrolling garbles the left 16 pixels: hide them */
+        *s++ = 128 + VIEW_TOP + i * 32; *s++ = 7 << 8 | n++; *s++ = 0xE000 | MASK_TILE; *s++ = 128;
+    }
+    for (u16 c = 0; c < 2; c++) {                                /* ours first, so it covers the rival */
+        if (!f->car[c].show) continue;
+        u16 y = f->car[c].y + 128, x = f->car[c].x + 128, t = (c ? 0xE000 : 0xC000) + CAR_TILE + c * 64;
+        for (u16 i = 0; i < 8; i++, x += 8, t += 8) {
+            *s++ = y;      *s++ = 3 << 8 | n++; *s++ = t;     *s++ = x;
+            *s++ = y + 32; *s++ = 3 << 8 | n++; *s++ = t + 4; *s++ = x;
+        }
+    }
+    if (n == 1) { spr[0] = spr[1] = 0; s += 4; } else s[-3] &= 0xFF00;
+    dma((u32)spr & 0xFFFFFF, V_SPR, s - spr);
+}
+
+static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
+    static u16 mode;
     const Frame *w = (const Frame *)WORDRAM;
     static Info info; const Info *f = &info;
     u16 first = 1, last_v;
     VCTRL = 0x8134; VCTRL = 0x9204;                 /* window: top 4 rows only */
     clear_window();
+    u16 rival = sel_car == NCARS - 1 ? 0 : sel_car + 1;
     VCTRL32 = CRAM(64); for (u16 i = 0; i < 16; i++) VDATA = car_pals[sel_car][i];
-    tilted = 0; drops = 0; pad_hit = 0; busy = 0;
+    VCTRL32 = CRAM(96 + 4); for (u16 i = 2; i < 14; i++) VDATA = car_pals[rival][i];     /* shares the timers' palette */
+    if (kind == CMD_SPLIT) {
+        VCTRL = 0x918A;                             /* the window also covers the right half, below the timers... */
+        VCTRL = 0x8238;                             /* ...and both planes show the road map: A left, B right */
+        for (u16 y = 4; y < 28; y++) { at(20, y); for (u16 x = 0; x < 20; x++) VDATA = CLEAR_TILE; }
+    }
+    mode = 0; drops = 0; pad_hit = 0; busy = 0;
     last_v = vblanks;
-    COMCMD[0] = CMD_START | sel_course << 4 | sel_car; COMCMD[1] = COMCMD[2] = 0; COMCMD[3] = 1; COMCMD[4]++;
+    COMCMD[0] = CMD_START | kind | sel_course << 4 | sel_car; COMCMD[1] = COMCMD[2] = 0; COMCMD[3] = 1; COMCMD[4]++;
     MEMMODE |= 2; while (!(MEMMODE & 2)) ;
     for (;;) {
         u16 idle = idle_wait();                     /* to the next vblank */
@@ -172,53 +221,48 @@ static void race(void) {
             if (hit & P_START) return;
             COMCMD[0] = 0; COMCMD[1] = pad_held; COMCMD[2] = hit; COMCMD[3] = passed;
             COMCMD[4]++;                            /* the sub CPU can start on the next frame */
-            tilted = w->i.tilted;
             copy_longs(&info, &w->i, sizeof info / 4);
-            if (tilted) copy_longs(vst_table, w->vst, TILT_N * 10);
+            mode = info.mode;
+            if (mode == M_SPLIT) copy_longs(vst_table, w->vst, VS_N);
+            else if (mode == M_TILT) copy_longs(vst_table, w->vst, TILT_N * 10);
             else copy_longs(vs_table, w->vs, VS_N / 2);
             dma((u32)w->hs + 2, V_HS, 448);         /* first word is stale on Word RAM DMA: line 0, unseen */
-            dma((u32)CARS + mulu(info.car_frame, 1536) + 2, CAR_TILE * 32, 768);
-            VCTRL32 = VRAM((u32)CAR_TILE * 32); VDATA = 0;      /* stale here too: always an empty corner */
+            for (u16 c = 0; c < 2; c++) if (info.car[c].fresh) {
+                const u8 *b = WORDRAM + CARBUF + c * 2048;
+                u16 to = (CAR_TILE + c * 64) * 32;
+                dma((u32)b + 2, to, 1024);
+                VCTRL32 = VRAM((u32)to); VDATA = *(const u16 *)b;       /* stale here too */
+            }
             MEMMODE |= 2;                           /* hand Word RAM back */
             first = 0;
-            VCTRL = 0x8F04;                         /* registers first: writing one loses the address */
-            VCTRL32 = VSRAM(0);
-            if (tilted) for (u16 c = 0; c < 20; c++) VDATA = f->sky[c];
-            else VDATA = f->sky[0];
-            VCTRL = 0x8F02;
-            {   /* the car: four sprites, high priority, palette 2 */
-                static const u8 sx[4] = { 0, 32, 0, 32 }, sy[4] = { 0, 0, 32, 32 }, sz[4] = { 15, 15, 13, 13 }, st[4] = { 0, 16, 32, 40 };
-                u16 attr = 0xC000 | CAR_TILE, flip = f->car_flip;
-                VCTRL32 = VRAM((u32)V_SPR);
-                for (u16 i = 0; i < 4; i++) {
-                    VDATA = f->car_y + sy[i] + 128;
-                    VDATA = sz[i] << 8 | (i + 1);
-                    VDATA = (attr + st[i]) | (flip ? 0x800 : 0);
-                    VDATA = f->car_x + (flip ? 32 - sx[i] : sx[i]) + 128;
-                }
-                /* column scrolling garbles the left 16 pixels: hide them with black sprites */
-                for (u16 i = 0; i < 6; i++) {
-                    VDATA = tilted ? 128 + VIEW_TOP + i * 32 : 0;
-                    VDATA = 7 << 8 | (i < 5 ? i + 5 : 0);
-                    VDATA = 0xE000 | MASK_TILE;
-                    VDATA = 128;
-                }
+            if (mode != M_SPLIT) {
+                VCTRL = 0x8F04;                     /* registers first: writing one loses the address */
+                VCTRL32 = VSRAM(0);
+                if (mode == M_TILT) for (u16 c = 0; c < 20; c++) VDATA = f->sky[c];
+                else VDATA = f->sky[0];
+                VCTRL = 0x8F02;
             }
-            hud(f);
+            sprites(f);
+            if (kind == CMD_SHOW) hud_show(f); else hud(f);
             cost[0] = f->ticks_sim; cost[1] = f->ticks_road; cost[2] = f->ticks_tilt; cost[3] = busy; cost[4] = drops;
-            if (f->finished && (!best_race[sel_car][sel_course] || f->race < best_race[sel_car][sel_course]))
+            cost[5] = f->ticks_cars; cost[6] = f->ticks_chip; cost[7] = f->ticks_wait; cost[8] = f->jobs;
+            if (!kind && f->finished && (!best_race[sel_car][sel_course] || f->race < best_race[sel_car][sel_course]))
                 best_race[sel_car][sel_course] = f->race;
             first = 0;
             busy = idle >= idle_max ? 0 : 100 - divu(mulu(idle, 100), idle_max);
         }
         if (first) continue;
         /* arm the line interrupts for this frame */
-        VCTRL = tilted ? 0x8B07 : 0x8B03;
-        VCTRL = 0x8F00;                             /* flat: every write goes to the same scroll value */
-        if (tilted) VCTRL = 0x8F04;
-        hint_ptr = (u16)(u32)vs_table; hint_tilt_ptr = (u16)(u32)vst_table;
-        hint_next = (u16)(u32)(tilted ? hint_tilt : hint_flat);
-        hint_rate = tilted ? 0x8A01 : 0x8A00;
+        VCTRL = mode == M_TILT ? 0x8B07 : 0x8B03;
+        VCTRL = mode == M_TILT ? 0x8F04 : mode == M_SPLIT ? 0x8F02 : 0x8F00;        /* flat: every write goes to the same scroll value */
+        hint_ptr = (u16)(u32)vs_table; hint_tilt_ptr = (u16)(u32)vst_table; hint_split_ptr = (u32)vst_table;
+        hint_next = (u16)(u32)(mode == M_TILT ? hint_tilt : mode == M_SPLIT ? hint_split : hint_flat);
+        hint_rate = mode == M_TILT ? 0x8A01 : 0x8A00;
+        {   /* the line we were ready by, counting on from 224; the picture starts at line 16, which is 105 */
+            u16 v = HV >> 8;
+            u16 at_line = v >= 224 ? 0 : v < 202 ? v + 89 : v - 202 + 35;
+            if (!first && at_line > cost[9]) cost[9] = at_line;
+        }
         HVEC = (u16)(u32)hint_none;                 /* swallow any interrupt left pending */
         VCTRL = 0x8A0F;
         VCTRL = 0x8014;
@@ -227,13 +271,82 @@ static void race(void) {
     }
 }
 
+/* ---- tests */
+/* How much can be copied into video memory with the screen off from 'line' to line 15? One copy a
+   frame, a little bigger each time, until one is still going when the picture should start. */
+static u16 copy_limit(u16 line, u32 src) {
+    /* The line counter goes 0-258, then 202-255 (seen as a byte). The VDP's own 'in the border' flag
+       is no use here: it's always set while the screen is off. */
+    u16 words = 4096;
+    for (;; words += 64) {
+        while ((HV >> 8) != 100) ;
+        while ((HV >> 8) < line) ;
+        VCTRL = 0x8134;
+        dma(src, 0x2000, words);
+        u16 v = HV >> 8;
+        while ((HV >> 8) < 16 || (HV >> 8) >= 202) ;
+        VCTRL = 0x8174;
+        if (v > 15 && v < 202) return words - 64;
+    }
+}
+static void copy_test(void) {
+    static const struct { const char *name; u16 line; u32 src; } t[4] = {
+        { "WORK RAM  FROM LINE 224", 224, 0xFF1000 }, { "WORD RAM  FROM LINE 224", 224, 0x210000 },
+        { "WORK RAM  FROM LINE 208", 208, 0xFF1000 }, { "WORD RAM  FROM LINE 208", 208, 0x210000 } };
+    page();
+    at(3, 3); str("COPYING INTO VIDEO MEMORY PER FRAME");
+    at(3, 5); str("SCREEN OFF UNTIL LINE 16");
+    VCTRL = 0x8174;
+    for (u16 i = 0; i < 4; i++) {
+        at(3, 8 + i * 2); str(t[i].name); str("  ...");
+        __asm__ volatile("move.w #0x2700,%sr");
+        u16 words = copy_limit(t[i].line, t[i].src);
+        __asm__ volatile("move.w #0x2000,%sr");
+        cost[i] = words;
+        at(27, 8 + i * 2); num(words * 2, 5, ' '); str(" BYTES");
+    }
+    at(3, 18); str("ONE CAR PICTURE IS 2048 BYTES");
+    at(3, 24); str("START GO BACK");
+    pad_hit = 0;
+    while (!(pad_hit & P_START)) ;
+    pad_hit = 0;
+    page();
+    setup();                                        /* the test copied rubbish over the pictures */
+}
+
+static u16 tests(void) {
+    static const char *const names[3] = { "PRINTED CAR", "TWO PLAYERS", "COPYING SPEED" };
+    static u16 sel;
+    for (;;) {
+        page();
+        at(15, 3); str("TESTS");
+        at(3, 20); str("TWO PLAYERS USES THE CAR AND COURSE");
+        at(3, 21); str("PICKED ON THE GRID. YOU ARE ON THE LEFT");
+        at(3, 24); str("UP DOWN CHOOSE   START GO   C BACK");
+        VCTRL = 0x8174;
+        for (;;) {
+            for (u16 i = 0; i < 3; i++) { at(12, 8 + i * 3); ch(i == sel ? '>' : ' '); ch(' '); str(names[i]); }
+            u16 v = vblanks; while (v == vblanks) ;
+            u16 hit = pad_hit; pad_hit = 0;
+            if (hit & P_UP && sel) sel--;
+            if (hit & P_DOWN && sel < 2) sel++;
+            if (hit & P_C) return 0;
+            if (hit & (P_START | P_A | P_B)) break;
+        }
+        if (sel == 0) return CMD_SHOW;
+        if (sel == 1) return CMD_SPLIT;
+        copy_test();
+    }
+}
+
 int main(void) {
     setup(); grab_pals();
     idle_wait(); idle_max = idle_wait();            /* a whole frame with nothing to do */
     for (;;) {
-        menu();
+        u16 kind = 0;
+        if (menu()) { kind = tests(); if (!kind) continue; }
         VCTRL = 0x8134;
-        race();
-        VCTRL = 0x8004; VCTRL = 0x8AFF;
+        race(kind);
+        VCTRL = 0x8004; VCTRL = 0x8AFF; VCTRL = 0x9100; VCTRL = 0x8230;
     }
 }

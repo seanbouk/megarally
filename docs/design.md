@@ -87,7 +87,7 @@ From 27 December:
   and MIX. The exact limit isn't settled.
 - Each tilted course picks its own amount, and can have its artwork adjusted to suit.
 - Camera height is probably 12 (6m). Sean suggests offering it in an options screen.
-- Later: the front wheels should visibly turn when steering (with the paper-craft car, step 4).
+- The front wheels should visibly turn when steering (done with the printed car, step 2).
 - **Two-player mode can be track only** (no canopy/top layer plane), if that's what the
   window-masked vertical split needs. Sean finds that acceptable (27 December).
 - **Two-player options,** in order of preference: vertical split (seeing far matters more
@@ -164,7 +164,7 @@ should need three different techniques for the first three cars.
 - The chip draws affine lines, which suits flat panels this small. Ascent proved the
   transparent-surround and underwrite tricks (`docs/lessons-from-ascent.md`). It needs 2M Word
   RAM. The sub CPU works out the panel corners and the chip's line tables.
-- Cost unknown, so measure it early (step 2). Budget for the player plus one rival.
+- Cost: see "Step 2 results".
 - Fallback: Blender renders at many headings and pitches, streamed from the CD.
 
 ## Rivals
@@ -264,23 +264,54 @@ should need three different techniques for the first three cars.
 - An earlier version drew the road from any angle, even side-on and backwards. It broke up near
   the camera, so the camera limit replaced it (it's in git, commit 2ee1843, if ever needed).
 - Going more than 24m off the road puts the car back on it. That's a stand-in: it's abrupt.
-- The placeholder car is 65 pictures (every 2.8 degrees over half a turn, flipped for the other
-  half), 100KB of Word RAM. The graphics chip needs some of that space in step 4.
 - A distant hairpin can show as a small mound, because each line can only show one slice of road.
 - The road tiles are high priority so they cover the sky, which means cars must be high priority
   too. A canopy stage will need this rearranged, and so will shadow/highlight stages.
 - Not checked yet: anything on hardware, including colour dots and column scroll timing.
 
+## Step 2 results (measured 27 December, Genesis Plus GX, PAL)
+**Copying into video memory, per frame:** 21,120 bytes from the vblank (line 224) to line 15, or
+24,320 if it starts at line 208. Work RAM and Word RAM are the same. We use about 3.5KB with one car
+and 5.5KB with two, so there's plenty for trackside art.
+
+**The printed car** (9 or 10 panels: shadow, body, wheels), one picture a frame:
+- Set-up on the sub CPU: about 4.9ms, worst 5.8. Drawing on the graphics chip: about 4ms, worst 4.8.
+- The chip draws while the sub CPU works out the road in its own memory, so the sub CPU never waited.
+  Emulators don't slow the chip when both use Word RAM; this order mostly avoids that anyway.
+
+**The road** went from about 10ms to about 7ms by hand-writing its loop (`road.s`). Its output is
+identical to the C version's on 500 test frames.
+
+| Sub CPU per 20ms frame, average / worst | One car | With a rival |
+|---|---|---|
+| Untilted courses | 13ms / 15, no drops | 17ms / 20, no drops (ROADSIDE: 23 in 1,500 frames) |
+| BANKS (tilted corners) | 18ms / 19.4, no drops | 23ms / 25.5, half the frames drop |
+| MIX (tilt and hills) | 18ms / 20.4, 21 drops in 1,500 | 23ms / 26.5, half drop |
+
+- So: **keep rivals out of tilted corners** (already the plan), or draw the two cars in turn at 25fps.
+- Next saving, if needed: the car set-up is still mostly C.
+
+**Two players** works: player 1's road on plane A, player 2's on plane B, the window hiding plane A on
+the right half and also holding the timers. Each half is redrawn at 25fps, in turn, on a 50fps
+screen; both cars move at 50. About 14ms of sub CPU and 41% of the main CPU. Costs and gaps:
+- No mountains, just a sky colour, because both planes are roads. No tilt.
+- Each player sees only their own car so far. Drawing the other one needs more time.
+- A car near the middle could poke into the other half: sprites aren't cut off by the window.
+
+**Known faults:** a rival behind a crest isn't hidden. The leftmost visible column of a tilted view
+sometimes shows a thin brown fleck in the sky (it did in step 1 as well, more often).
+
 ## Where to start (agreed order, 27 December)
 Everything runs on a disc from the start, launched with `run.bat`.
-1. (Built, waiting for Sean's verdict.) Arcade grid and floor: a plain cars x courses grid that starts any pair, with test courses
+1. (Done.) Arcade grid and floor: a plain cars x courses grid that starts any pair, with test courses
    for hills, tilt and roadsides. Pad controls change the settings live, and an on-screen
    readout shows the cost. Find the tilt limit by eye.
-2. Measurements on the same disc: line interrupt cost, DMA per frame, the window-masked
+2. (Built, waiting for Sean's verdict.) Measurements on the same disc: line interrupt cost, DMA per frame, the window-masked
    two-player split, and the graphics chip drawing 8 printed panels, for one car and for two.
 3. Handling and rivals: 037 and long Quattro on the same gravel corner; then the Metro. CPU
    rivals to overtake, finishing positions, medals, and saving to the Mega CD's backup RAM.
-4. Printed paper-craft car: the full model with spinning wheels, for player and rivals.
+4. Printed paper-craft car: a first version is in (spinning wheels, steering front wheels, any
+   angle). Left: a proper model and livery for each car.
 5. Top layer: canopy and its unzip, sparse pines, buildings from angle sets.
 6. One finished stage with one effect and sound, then more stages and cars.
 7. Later: two-player, and maybe a championship.

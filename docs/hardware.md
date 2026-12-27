@@ -58,9 +58,6 @@ Costs and catches:
 ## Still to find out
 
 - How Batman Returns really draws its road. No technical breakdown turned up. Check an emulator's VRAM viewer: if the road tiles change every frame, the chip is drawing them.
-- How long the graphics chip takes to draw the printed paper-craft car (about 8 visible panels),
-  and two of them.
-- Whether several skewed quads can be layered into one buffer with transparency, and at what cost.
 - How the four 16-colour palettes get split between track, canopy, car and HUD.
 
 ## Sources

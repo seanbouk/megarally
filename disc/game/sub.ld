@@ -7,6 +7,8 @@ SECTIONS
     .data : { *(.data*) }
     . = ALIGN(4);
     __bss_start = .;
+    .player : { __player = .; *(.player) . = ALIGN(4); __player_end = .; }
+    ASSERT(__player_end - __player <= 128, "player too big for swap()")
     .bss  : { *(.bss*) *(COMMON) }
     . = ALIGN(4);
     __bss_end = .;
