@@ -72,6 +72,10 @@ From 27 December:
 - **The car must be free to turn as far as the player likes.** Rallying is close to racing a
   hovercraft: sometimes turning far beats slowing down. A limit on turning is what makes a game
   feel like an old superscaler.
+- **Second verdict (27 December, with free turning):** the visual feedback from cars and cornering
+  is right, and that's what matters for now. The game feel isn't there yet (step 3).
+- Camera height is probably 12 (6m). Sean suggests offering it in an options screen.
+- Later: the front wheels should visibly turn when steering (with the paper-craft car, step 4).
 - **Two-player mode can be track only** (no canopy/top layer plane), if that's what the
   window-masked vertical split needs. Sean finds that acceptable (27 December).
 - **Two-player options,** in order of preference: vertical split (seeing far matters more

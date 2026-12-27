@@ -31,6 +31,7 @@ Same toolchain as Ascent, already installed on Sean's machine. Everything builds
 - Driving: left/right steer, B go, A brake, Start back to the grid. Hold C for settings:
   left/right picks one, up/down changes it (camera height in half metres, hill size in quarters,
   tilt in quarter pixels a column, roadside, autopilot).
+- Tilt only shows in the corners of BANKS and MIX; the other courses have no banking to scale.
 - RetroArch's default keys: arrows, Z = B, A = A, X = C, Enter = Start.
 - `tools/cost.sh` measures CPU time and dropped frames on every course;
   `python tools/sheet.py a b c` tiles screenshots from `private/shots`.
