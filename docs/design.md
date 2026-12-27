@@ -74,6 +74,9 @@ From 27 December:
   feel like an old superscaler.
 - **Second verdict (27 December, with free turning):** the visual feedback from cars and cornering
   is right, and that's what matters for now. The game feel isn't there yet (step 3).
+- **Tilt is a per-course option, not a standard effect** (Sean's call). About 5 on the TILT
+  setting looks right (up to about 4.5 degrees). A course that uses it must save about 5ms of sub
+  CPU time elsewhere. The cost is the same at any angle, and is only paid while the view leans.
 - Camera height is probably 12 (6m). Sean suggests offering it in an options screen.
 - Later: the front wheels should visibly turn when steering (with the paper-craft car, step 4).
 - **Two-player mode can be track only** (no canopy/top layer plane), if that's what the

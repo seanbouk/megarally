@@ -39,7 +39,7 @@ static s16 speed;             /* forward, 1/4096 m per step */
 static s16 cam_y, ground, slope, bank_now;
 static u16 lap, race, laptime, last, best, finished;
 static u16 tun = T_CAM;
-static u16 val[T_COUNT] = { 12, 4, 8, 0, 0 };      /* 6.0m, 100%, 2px a column, course's own, off */
+static u16 val[T_COUNT] = { 12, 4, 5, 0, 0 };      /* 6.0m, 100%, 1.25px a column, course's own, off */
 static const u16 valmax[T_COUNT] = { 18, 8, 16, 2, 1 };
 static const u16 valmin[T_COUNT] = { 7, 0, 0, 0, 0 };
 
