@@ -15,7 +15,7 @@ hardware.
 - `docs/cars.md`: the car collection and how each should drive.
 - `docs/dev-setup.md`: build, run and test.
 - `docs/how-it-works.md`: how the code, memory and frame timing are arranged, and how to test it.
-- `docs/art.md`: every picture, its limits, and how Sean's PNGs in `art/` replace the placeholders.
+- `docs/art.md`: the pictures in `art/`, which are the source (Sean edits them), and their limits.
 
 ## State (28 December 2026)
 - Step 1 of the plan is built: `run.bat` boots to the arcade grid (3 cars x 5 test courses),

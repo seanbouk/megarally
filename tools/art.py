@@ -1,5 +1,5 @@
-"""Swapping art: every build saves the pictures it used in private/art/, and a PNG of the same name in
-art/ replaces the built-in one. Standard library only. See docs/art.md.
+"""The game's pictures are the PNGs in art/: edit those. If one is missing, the build draws the
+placeholder again and puts it there. Standard library only. See docs/art.md.
 
 PNGs can be indexed (16 colours, used as they are) or plain RGB/RGBA (matched to the palette, adding
 new colours where the old ones aren't used). Clear pixels are colour 0. The Mega Drive has 8 levels
@@ -7,7 +7,7 @@ each of red, green and blue, so colours are rounded to those.
 """
 import os, struct, sys, zlib
 
-ART, SAVE = os.environ.get('ART', ''), os.environ.get('SAVE_ART', '')
+ART = os.environ.get('ART', '')          # the art folder; without it, just the placeholders
 rgb = lambda c: tuple(round((c >> s & 7) * 255 / 7) for s in (1, 5, 9))          # Mega Drive colour -> 0-255 each
 md3 = lambda r, g, b: round(b * 7 / 255) << 9 | round(g * 7 / 255) << 5 | round(r * 7 / 255) << 1
 
@@ -65,7 +65,7 @@ def nearest(c, pal):
 
 
 def swap(name, img, pal, new_colours=True, slots=range(1, 16)):
-    """The picture to use for 'name', and its palette: yours if art/name.png is there, or else img."""
+    """The picture to use for 'name', and its palette: art/name.png, or img if it isn't there (which is then saved there)."""
     pal = (list(pal) + [0] * 16)[:16]
     path = os.path.join(ART, name + '.png')
     if ART and os.path.exists(path):
@@ -93,10 +93,10 @@ def swap(name, img, pal, new_colours=True, slots=range(1, 16)):
             limited = [0] + [pal[i] for i in slots]
             to = {c: slots[nearest(rgb(c), limited) - 1] for c in seen}
             img = [[to[md3(*c[:3])] if c[3] >= 128 else 0 for c in r] for r in rows]
-        print('art/%s.png used' % name)
-    if SAVE:
-        os.makedirs(SAVE, exist_ok=True)
-        write_png(os.path.join(SAVE, name + '.png'), img, pal)
+    elif ART:
+        os.makedirs(ART, exist_ok=True)
+        write_png(path, img, pal)
+        print('art/%s.png was missing: placeholder put there' % name)
     return img, pal
 
 
@@ -123,10 +123,10 @@ def car_palettes():
         if (len(rows[0]), len(rows)) != (12, len(pals)):
             sys.exit('art/car-colours.png has to be 12x%d' % len(pals))
         pals = [[0, 0] + [md3(*(own[v] if own else v[:3])) for v in r] + [0, 0] for r in rows]
-    if SAVE:
-        os.makedirs(SAVE, exist_ok=True)
+    elif ART:
+        os.makedirs(ART, exist_ok=True)
         chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
         raw = b''.join(b'\0' + bytes(v for c in p[2:14] for v in rgb(c)) for p in pals)
-        open(os.path.join(SAVE, 'car-colours.png'), 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 12, len(pals), 8, 2, 0, 0, 0))
+        open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 12, len(pals), 8, 2, 0, 0, 0))
                                                              + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
     return pals

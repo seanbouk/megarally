@@ -129,7 +129,7 @@ rows = [  # profile edge (from, to), picture
                            else TYRE if abs(x) > W - .25 and (abs(v - .19) < .07 or abs(v - .82) < .07) else DARK)),
 ]
 PAL = car_palettes()[0]
-mine = lambda name, img: swap('car-' + name, img, PAL, new_colours=False, slots=range(2, 14))[0]      # yours if there is one: docs/art.md
+mine = lambda name, img: swap('car-' + name, img, PAL, new_colours=False, slots=range(2, 14))[0]      # the picture in art/: docs/art.md
 stamps, maps, sheet = [b'\0' * 512], [], []
 
 

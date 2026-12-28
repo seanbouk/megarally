@@ -17,7 +17,7 @@ fi
 rm -rf "$WORK"; mkdir -p "$WORK/gen" "$WORK/disc_root"
 cp -r "$ROOT/disc/." "$WORK/"
 cd "$WORK"
-export ART="$ROOT/art" SAVE_ART="${SAVE_ART-$ROOT/private/art}"     # your pictures in, the ones used out: docs/art.md
+export ART="$ROOT/art"     # the pictures: docs/art.md
 python3 "$ROOT/tools/gen_game.py" gen
 python3 "$ROOT/tools/gen_car.py" gen
 

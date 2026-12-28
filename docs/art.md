@@ -1,14 +1,15 @@
-# The art, and how to swap it
+# The art
 
-Everything on screen is placeholder art made by two scripts. Any of it can be replaced with a PNG:
-
-1. Run a build (`run.bat`). It saves every picture it used in `private/art/`.
-2. Copy the one you want to change into `art/` in the repo root, keep its name, and paint over it.
-3. Run again. The build says `art/road.png used`, or says what's wrong and stops.
+**The pictures in `art/` are the game's art.** Open one, change it, save it over itself and run
+`run.bat`. If something's wrong with it, the build says what and stops.
 
 Keep the size the same. Save as an indexed PNG or as plain RGB/RGBA. Clear pixels are see-through.
-Colours are rounded to the Mega Drive's (8 levels each of red, green and blue). Delete a file from
-`art/` to go back to the placeholder.
+Colours are rounded to the Mega Drive's (8 levels each of red, green and blue).
+
+`python tools/art_sheet.py` puts them all, enlarged and labelled, in `private/art-sheet.png`.
+
+They're all placeholders so far, first drawn by `tools/gen_game.py` and `tools/gen_car.py`. Delete one and
+the next build draws the placeholder again. Changing the drawing code does nothing while the PNG is there.
 
 | File | Size | What it is | Colours |
 |---|---|---|---|
@@ -18,7 +19,7 @@ Colours are rounded to the Mega Drive's (8 levels each of red, green and blue). 
 | `car-colours.png` | 12x3 | the paint: one row per car, one pixel per colour | |
 | `car-bonnet.png`, `-boot`, `-screen`, `-rearwin`, `-roof`, `-nose`, `-tail`, `-under`, `-left`, `-right`, `-wheel` | 31x9 to 65x65 | the panels, 16 pixels a metre (the wheel is 32) | the first row of `car-colours.png` |
 
-Not swappable yet: the lettering, the shadow, the tyres seen end on.
+Not in `art/` yet: the lettering, the shadow, the tyres seen end on.
 
 ## The road picture
 It isn't a picture of a road, it's a **catalogue of road widths**. It has four sets of 128 rows: grass
@@ -33,8 +34,8 @@ What follows from that:
 - Anything drawn on the road runs along it: ruts, lines, verges. Something that changes *along* the
   road can only come from swapping light and dark sets, every 4 metres.
 - Neighbouring rows should look alike, or things shimmer as they come closer.
-- Paint a 1D strip at the widest row, then make the narrower ones from it. That's what `road_px` in
-  `gen_game.py` does, and a script can do it from your strip.
+- Paint a 1D strip at the widest row, then make the narrower ones from it. That's how the
+  placeholder was made (`road_px` in `gen_game.py`), and a script can do it from your strip.
 
 ## Limits
 - 15 colours each for road and backdrop. The car has 12.
