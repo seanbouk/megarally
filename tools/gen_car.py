@@ -14,6 +14,8 @@ Colours are 2-13 of the car's palette (the shadow is 15 of palette 3, the VDP's 
 the timers, which use 1 and 15.
 """
 import math, os, struct, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from art import car_palettes, swap
 OUT = sys.argv[1]
 os.makedirs(OUT, exist_ok=True)
 BODY, SIDE, DARK, GLASS, TYRE, HUB, TAIL, PALE, SHADOW, LAMP, STR1, STR2 = range(2, 14)
@@ -126,6 +128,8 @@ rows = [  # profile edge (from, to), picture
     ('under', 0, 7, across(2 * L * 16, lambda x, v, y: HUB if abs(x) < .09 and v < .7 else TYRE if abs(x) < .3 and .7 < v < .9
                            else TYRE if abs(x) > W - .25 and (abs(v - .19) < .07 or abs(v - .82) < .07) else DARK)),
 ]
+PAL = car_palettes()[0]
+mine = lambda name, img: swap('car-' + name, img, PAL, new_colours=False, slots=range(2, 14))[0]      # yours if there is one: docs/art.md
 stamps, maps, sheet = [b'\0' * 512], [], []
 
 
@@ -159,16 +163,17 @@ for name, a, b, img in rows:
     d = math.hypot(y1 - y0, z1 - z0)
     # viewed from outside with the left edge at -x, or at +x where the panel faces the other way
     o.append('    { %d, %d, %d, %d, %d, %s },  /* %s */' % (name == 'nose', u((y0 + y1) / 2 - MID), u((z0 + z1) / 2), round((y1 - y0) / d * 16384), round((z1 - z0) / d * 16384),
-                                                            pic(img, FULL, d * 16), name))
+                                                            pic(mine(name, img), FULL, d * 16), name))
 o.append('};')
 o.append('static const Side sides[4] = {  /* left, right, then both at half the length for seeing nearly end on */')
+left, right = mine('left', side(False)), mine('right', side(True))
 for half in (0, 1):
-    for s, img in ((-1, side(False)), (1, side(True))):
+    for s, img in ((-1, left), (1, right)):
         if half:
             img = [[0] + [row[x] or row[x + 1] for x in range(1, len(row) - 1, 2)] + [0] for row in img]
         o.append('    { %d, %d, 0, %s },' % (u(s * W), u(1.25 - MID - 1.05 / 2), pic(img, L * 16 if half else 2 * L * 16, 1.05 * 16)))
 o.append('};')
-o.append('static const Pic wheel = %s;' % pic(wheel(), 22, 22))
+o.append('static const Pic wheel = %s;' % pic(mine('wheel', wheel()), 22, 22))
 o.append('#define WHEEL_X %d\n#define WHEEL_Y %d\n#define WHEEL_REAR %d\n#define WHEEL_FRONT %d' % (u(W + .02), u(.33 - MID), u(-1.2), u(1.25)))
 # the tyres seen end on, a separate panel so the body can move on its springs; the body covers their tops
 TYRE_H = .45

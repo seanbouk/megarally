@@ -22,19 +22,22 @@ Same toolchain as Ascent, already installed on Sean's machine. Everything builds
   into `~/megarally-build` and builds there. It always builds clean.
 - `disc/src/` is the boot sector. It loads two files from the disc: `SUB.BIN` (sub CPU program,
   to 0x10000) and `GAME.BIN` (main CPU program and art, through Word RAM). `disc/game/` is the
-  game itself. `tools/build.sh` compiles both programs and runs `tools/gen_game.py`.
+  game itself. `tools/build.sh` compiles both programs and runs `tools/gen_game.py` and `tools/gen_car.py`. It also
+  marks the disc header as supporting six-button pads; without that, emulators plug in a three-button one.
 - GCC turns some C multiplies into library calls that aren't linked. Use `muls`/`mulu`/`divs`/
   `divu` from `disc/game/shared.h`.
 
 ## Test build controls
 - Grid: D-pad to choose, Start to drive.
-- Driving: left/right steer, B go, A brake, Start back to the grid. Hold C for settings:
-  left/right picks one, up/down changes it (camera height in half metres, hill size in quarters,
-  tilt in quarter pixels a column, handling (TURN, BODY, GRIP, KEEP, PUSH, GRAV: see `val` in `sub.c`), roadside, CARS 2 for a stand-in rival, autopilot).
+- Driving: left/right steer, B go, A brake, C handbrake, Start back to the grid.
+- Settings, on a six-button pad: X next (up and X for the previous one), Y less, Z more. They are TURN, BODY, GRIP,
+  KEEP, PUSH, GRAV, NOSE (how fast the nose drops in the air), WIDE (road width, metres), CAM (height, half
+  metres), HILL (quarters), TILT (quarter pixels a column), SIDE (roadside), CARS (2: a stand-in
+  rival) and AUTO. `val` in `sub.c` says what the handling ones do.
 - Grid, C: tests. PRINTED CAR (D-pad, A and B turn it over, C for two), TWO PLAYERS (you on the left,
   the autopilot on the right), COPYING SPEED.
 - Tilt only shows in the corners of BANKS and MIX; the other courses have no banking to scale.
-- RetroArch's default keys: arrows, Z = B, A = A, X = C, Enter = Start.
+- RetroArch's default keys: arrows, Z = B, A = A, X = C, Q = X, S = Y, W = Z, Enter = Start (from memory, not checked).
 - `tools/slide_test.sh COURSE` throws the car about and saves frames, to look for drawing faults.
 - `tools/cost.sh` measures CPU time and dropped frames on every course;
   `python tools/sheet.py a b c` tiles screenshots from `private/shots`.

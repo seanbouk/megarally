@@ -21,6 +21,7 @@
 #define MASK_TILE (CAR_TILE + 128)    /* 8 black tiles */
 #define CLEAR_TILE (MASK_TILE + 8)
 #define SHADE_TILE (CLEAR_TILE + 1)   /* the two cars' shadows, 32 tiles each */
+#define PUFF_TILE (SHADE_TILE + 64)   /* dirt in the air: 4 tiles each */
 #define V_HS    0xA800
 #define V_SPR   0xAC00
 #define V_WIN   0xB000
@@ -101,6 +102,7 @@ static void setup(void) {
     put(VRAM((u32)BACK_BASE * 32), 3);
     put(VRAM((u32)V_A), 4);
     put(CRAM(0), 5); put(CRAM(32), 6); put(CRAM(96), 8);
+    put(VRAM((u32)PUFF_TILE * 32), 9);
     VCTRL32 = VRAM((u32)MASK_TILE * 32);
     for (u16 i = 0; i < 64; i++) VDATA32 = 0x11111111;
     clear_window();
@@ -123,8 +125,9 @@ static u16 menu(void) {             /* 1: tests wanted */
     at(12, 5); str("ARCADE - 3 LAPS");
     for (u16 c = 0; c < NCARS; c++) { at(13 + c * 9, 8); str(car_names[c]); }
     at(3, 22); str("D-PAD CHOOSE   START DRIVE");
-    at(3, 24); str("B GO   A BRAKE   START BACK HERE");
-    at(3, 25); str("HOLD C AND D-PAD: SETTINGS");
+    at(3, 23); str("B GO   A BRAKE   C HANDBRAKE");
+    at(3, 24); str("START BACK HERE");
+    at(3, 25); str("SETTINGS: X NEXT  Y LESS  Z MORE");
     at(3, 26); str("PRESS C HERE: TESTS");
     VCTRL = 0x8174;
     for (;;) {
@@ -151,7 +154,7 @@ static u16 menu(void) {             /* 1: tests wanted */
 static u16 pct(u16 ticks) { return divu(mulu(ticks, 100), 651); }     /* 651 x 30.72us = one PAL frame */
 
 static void hud(const Info *f) {
-    static const char *const names[T_COUNT] = { "CAM ", "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "HILL", "TILT", "SIDE", "CARS", "AUTO" };
+    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "CARS", "AUTO" };
     static u16 turn;                                /* tilted views are short of time: a row each frame in turn */
     turn ^= 1;
     if (f->mode != M_TILT || turn) {
@@ -181,6 +184,9 @@ static void sprites(const Info *f) {
     if (f->mode == M_TILT) for (u16 i = 0; i < 6; i++) {        /* column scrolling garbles the left 16 pixels: hide them */
         *s++ = 128 + VIEW_TOP + i * 32; *s++ = 7 << 8 | n++; *s++ = 0xE000 | MASK_TILE; *s++ = 128;
     }
+#define PUFFS_IN(c, from, to) for (u16 i = from; i < to; i++) { \
+        *s++ = f->puff[c][i].y + 128; *s++ = 5 << 8 | n++; *s++ = 0x8000 + PUFF_TILE + f->puff[c][i].tile; *s++ = f->puff[c][i].x + 128; }
+    if (f->mode != M_SPLIT) PUFFS_IN(0, 0, f->near[0])
     for (u16 c = 0; c < 2; c++) {                                /* ours first, so it covers the rival */
         if (!f->car[c].show) continue;
         u16 y = f->car[c].y + 128, x = f->car[c].x + 128, t = (c ? 0xE000 : 0xC000) + CAR_TILE + c * 64;
@@ -192,6 +198,8 @@ static void sprites(const Info *f) {
     for (u16 c = 0; c < 2; c++) if (f->car[c].show) for (u16 i = 0; i < 2; i++) {        /* the shadows, behind both */
         *s++ = f->car[c].shade_y + 128; *s++ = 15 << 8 | n++; *s++ = 0xE000 + SHADE_TILE + c * 32 + i * 16; *s++ = f->car[c].x + 128 + i * 32;
     }
+    if (f->mode != M_SPLIT) PUFFS_IN(0, f->near[0], f->puffs[0])
+    else for (u16 c = 0; c < 2; c++) PUFFS_IN(c, 0, f->puffs[c])                          /* last: the cars and shadows already fill the 20 sprites a line can have */
     if (n == 1) { spr[0] = spr[1] = 0; s += 4; } else s[-3] &= 0xFF00;
     dma((u32)spr & 0xFFFFFF, V_SPR, s - spr);
 }

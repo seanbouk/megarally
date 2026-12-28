@@ -11,9 +11,10 @@ typedef unsigned int u32; typedef signed int s32;
 #define TILT_N     ((VIEW_END - VIEW_TOP) / 2)        /* tilted: 20 columns every 2 lines */
 #define LAPS       3
 
-/* settings, changed by holding C: left/right picks one, up/down changes it */
-enum { T_CAM, T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_HILL, T_TILT, T_SIDE, T_CARS, T_AUTO, T_COUNT };
+/* settings, changed with X (next; previous with up held), Y (less) and Z (more) */
+enum { T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_NOSE, T_WIDE, T_CAM, T_HILL, T_TILT, T_SIDE, T_CARS, T_AUTO, T_COUNT };
 
+#define PUFFS      8          /* bits of dirt in the air, for each player */
 #define CARBUF     0x5000     /* the two 64x64 car pictures, from the start of Word RAM */
 
 #define SHADEBUF   0x6000     /* and their two 64x32 shadows */
@@ -26,13 +27,15 @@ typedef struct {
     s16 tilt_now;             /* 1/16 pixel per column */
     s16 sky[20];              /* backdrop vertical scroll per column (only [0] when flat) */
     struct { s16 x, y, shade_y; u16 show, fresh, pad; } car[2];     /* top left of each 64x64 car and its 64x32 shadow; fresh: redrawn this frame, bit 0 the car, bit 1 the shadow */
+    u16 puffs[2], near[2];    /* how many bits of dirt each player has, and how many are nearer than the car (they come first) */
+    struct { s16 y; u16 tile; s16 x; } puff[2][PUFFS];           /* 16x16; tile: from PUFF_TILE */
     u16 speed;                /* km/h */
     u16 lap;                  /* 1..LAPS */
     u16 race, laptime, last, best;     /* in 50ths of a second; 0 = none yet */
     u16 finished;
     u16 tun, tunval[T_COUNT];
     u16 ticks_sim, ticks_road, ticks_tilt, ticks_cars;   /* sub CPU stopwatch, 30.72us each */
-    u16 ticks_chip, ticks_wait, jobs, pad;        /* chip: first job to last; wait: time we stood waiting for it */
+    u16 ticks_chip, ticks_wait, jobs, pad[1 + (T_COUNT & 1)];        /* chip: first job to last; wait: time we stood waiting for it */
 } Info;                       /* a whole number of longs */
 
 typedef struct {
@@ -48,7 +51,8 @@ typedef struct {
 #define CMD_SPLIT 0x4000      /* with CMD_START: two players */
 #define CMD_SHOW  0x2000      /* with CMD_START: no race, just the car to look at */
 /* word 1: pad held, word 2: pad newly pressed, word 3: vblanks since the last frame */
-enum { P_UP = 1, P_DOWN = 2, P_LEFT = 4, P_RIGHT = 8, P_B = 16, P_C = 32, P_A = 64, P_START = 128 };
+enum { P_UP = 1, P_DOWN = 2, P_LEFT = 4, P_RIGHT = 8, P_B = 16, P_C = 32, P_A = 64, P_START = 128,
+       P_Z = 256, P_Y = 512, P_X = 1024 };
 
 #ifdef __m68k__
 /* in assembler because GCC likes to turn C multiplies into 32-bit library calls */

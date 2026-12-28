@@ -8,5 +8,5 @@ FRAMES="${1:-1500}"; shift || true
 SYS="$HOME/ascent-emu/system"; mkdir -p "$SYS" "$ROOT/private/shots"
 [ -f "$SYS/bios_CD_E.bin" ] || cp "$ROOT/bios/bios_CD_E.bin" "$SYS/bios_CD_E.bin"
 python3 "$ROOT/tools/emu/retro_run.py" --core "$HOME/src/Genesis-Plus-GX/genesis_plus_gx_libretro.so" \
-  --system "$SYS" --content "$ROOT/build/megarally.iso" --frames "$FRAMES" \
+  --system "$SYS" --content "${ISO:-$ROOT/build/megarally.iso}" --frames "$FRAMES" \
   --shot "$FRAMES:$ROOT/private/shots/${LAST:-last}.png" --quiet "$@"

@@ -9,7 +9,7 @@
 set -euo pipefail
 MEGADEV_COMMIT=7a7246c
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WORK="$HOME/megarally-build"
+WORK="${WORK:-$HOME/megarally-build}"      # WORK and OUT: to build a second version beside this one
 if [ ! -d "$HOME/src/megadev" ]; then
   git clone -q https://github.com/drojaazu/megadev "$HOME/src/megadev"
   git -C "$HOME/src/megadev" checkout -q "$MEGADEV_COMMIT"
@@ -17,6 +17,7 @@ fi
 rm -rf "$WORK"; mkdir -p "$WORK/gen" "$WORK/disc_root"
 cp -r "$ROOT/disc/." "$WORK/"
 cd "$WORK"
+export ART="$ROOT/art" SAVE_ART="${SAVE_ART-$ROOT/private/art}"     # your pictures in, the ones used out: docs/art.md
 python3 "$ROOT/tools/gen_game.py" gen
 python3 "$ROOT/tools/gen_car.py" gen
 
@@ -47,7 +48,8 @@ PY
 cp gen/sub.bin disc_root/SUB.BIN
 
 make "$@" LD_FLAGS=--defsym=SP_LENGTH=0x7000 all
-mkdir -p "$ROOT/build"
-cp megarally.iso gen/*.sym "$ROOT/build/"
-printf 'FILE "megarally.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n' > "$ROOT/build/megarally.cue"
+printf 6 | dd of=megarally.iso bs=1 seek=$((0x191)) conv=notrunc status=none     # the header: J, three-button pad; 6, six-button too
+mkdir -p "${OUT:=$ROOT/build}"
+cp megarally.iso gen/*.sym "$OUT/"
+printf 'FILE "megarally.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n' > "$OUT/megarally.cue"
 echo "built build/megarally.iso and build/megarally.cue"

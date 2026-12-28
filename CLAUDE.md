@@ -15,8 +15,9 @@ hardware.
 - `docs/cars.md`: the car collection and how each should drive.
 - `docs/dev-setup.md`: build, run and test.
 - `docs/how-it-works.md`: how the code, memory and frame timing are arranged, and how to test it.
+- `docs/art.md`: every picture, its limits, and how Sean's PNGs in `art/` replace the placeholders.
 
-## State (27 December 2026)
+## State (28 December 2026)
 - Step 1 of the plan is built: `run.bat` boots to the arcade grid (3 cars x 5 test courses),
   with a driveable road, hills, tilt, roadside changes, race and lap timers, live settings and
   an autopilot. All five courses hold 50fps in Genesis Plus GX. Not yet run on hardware.
@@ -31,8 +32,9 @@ hardware.
   feel waits for step 3.
 - Step 2 is finished and Sean is happy with it (printed car, suspension, shadow, two-player split;
   results in design.md, "Step 2 results").
-- Step 3 has started: the handling is now a particle with a rudder (how-it-works.md, "Handling"), one car
-  for now, waiting for Sean's verdict. Still to do: real rivals, medals, saving.
+- Step 3 is under way: Sean likes the handling ("it feels great"; how-it-works.md, "Handling"). Handbrake, grass
+  for left and right wheels, and dirt from the wheels are in, waiting for a verdict. Still to do: real rivals,
+  medals, saving, then numbers for each car and surface.
 
 ## Rules
 - **Measure before believing.** In Ascent every speed estimate was 4-5x optimistic until it

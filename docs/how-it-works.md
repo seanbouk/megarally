@@ -1,7 +1,7 @@
 # How the current build works
 
 For whoever picks this up next. `docs/design.md` says what we want and what was measured;
-this says how the code is arranged. Correct as of 27 December 2026, end of step 2.
+this says how the code is arranged. Correct as of 28 December 2026, during step 3.
 
 ## One frame
 1. Vblank: the main CPU sees the sub CPU has returned Word RAM. It reads the pad, puts the inputs
@@ -21,7 +21,8 @@ work starts at the vblank interrupt (line 224), not at line 208.
 ## The road
 - The road plane (B, 512x512) holds four sets of 128 rows: roadside look x light/dark band. Each
   row is a road of one width (`row_width` in `gen_game.py`, `rowtab` in the sub CPU). Row 127 is
-  all road; rows 0 and 1 of set 0 are see-through, for the sky.
+  all road; rows 0-3 of set 0 are see-through. The sky uses 2 and 3; 0 and 1 are spare, because on a tilted road the
+  leftmost column can get the next lines' scroll early. `docs/art.md` explains the picture.
 - `road` walks the course in 4m pieces from 5 behind the car, projects each, and fills the lines
   between with straight steps in centre and width. Piece number parity picks light or dark.
 - `fill_lines` does ordinary lines fast. `odd_line` handles lines too wide or too far over.
@@ -53,7 +54,13 @@ work starts at the vblank interrupt (line 224), not at line 208.
   it goes. That's what makes it slide, not a special case.
 - In a big slide the grip halves, and comes back as the car straightens. Some of the sideways speed is
   carried round into forward speed and the rest is lost.
-- The numbers are `val` in `sub.c`: TURN, BODY, GRIP, KEEP, PUSH, GRAV. They can be changed live (hold C).
+- The left and right wheels each check whether they're on the road (`edge`). Grass has about a third of the grip,
+  a little drag and less push. With one side on it, the car gets the average and is pulled round to that side.
+- With no pedal pressed the car slows, harder the slower it goes, then stops dead and stays there, on any hill.
+- The handbrake halves the grip and turns the car half as much again.
+- `throw_dirt` drops a puff at a wheel whenever enough slipping has added up; `place_puffs` puts them on screen.
+  Bits nearer than the car are drawn over it.
+- The numbers are `val` in `sub.c`: TURN, BODY, GRIP, KEEP, PUSH, GRAV, NOSE. They can be changed live (X, Y, Z).
   One car for now: all three on the grid drive the same.
 - Handling always runs in fixed steps of 1/50 second. If the picture takes two frames, it takes two steps
   (up to four), so the car drives the same at any frame rate. Two players each get every step too.
@@ -88,12 +95,12 @@ Palettes: 0 road, 1 backdrop, 2 car, 3 text.
 - The grid is up by about frame 1400 after boot. Test scripts choose with the D-pad from there and
   press Start at 1460.
 - In `retro_run.py` the Mega Drive pad's A, B, C are `y`, `b`, `a`.
-- The autopilot is: hold C, left once (wraps to AUTO), up once.
+- The autopilot is: hold up and press X once (back round to AUTO), then Z. X, Y, Z are `l`, `x`, `r`.
 - `--ram FRAME:ADDR:LEN` prints main CPU memory. The `cost` symbol in `build/main.sym` holds the
   sub CPU's times (30.72us units), main CPU % busy and dropped frames.
 - `retro_run.py` also runs under Windows Python with RetroArch's own core
   (`C:/RetroArch-Win64/cores/genesis_plus_gx_libretro.dll`), to check exactly what Sean sees.
-- `cost.sh` runs the courses side by side; `CARS=2` adds the rival (from Windows set `WSLENV=CARS`).
+- `cost.sh` runs the courses side by side; `CARS=2` adds the rival and `WIDE=12` widens the road (from Windows set `WSLENV=CARS:WIDE`).
 - `tools/road_bench.py` times the road on the 68000 harness and checks its output against a saved
   reference. Save one before changing `road.s`.
 - `tools/car_bench.py` times the car's set-up by routine on the harness, and can check its jobs against

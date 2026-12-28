@@ -96,13 +96,35 @@ vblank: movem.l %d0-%d1/%a0,-(%sp)
         nop
         nop
         move.b  (%a0),%d1               | ? 0 S A 0 0 D U
-        move.b  #0x40,(%a0)
         not.b   %d0
         and.w   #0x3F,%d0
         not.b   %d1
         and.w   #0x30,%d1
         lsl.w   #2,%d1
         or.w    %d1,%d0
+        move.b  #0x40,(%a0)             | six buttons: the third time low, the bottom four bits read 0,
+        nop
+        nop
+        move.b  #0,(%a0)
+        nop
+        nop
+        move.b  #0x40,(%a0)
+        nop
+        nop
+        move.b  #0,(%a0)
+        nop
+        nop
+        move.b  (%a0),%d1
+        move.b  #0x40,(%a0)
+        and.b   #0x0F,%d1
+        bne.s   1f
+        nop
+        move.b  (%a0),%d1               | and then high again they're MODE X Y Z
+        not.b   %d1
+        and.w   #7,%d1
+        lsl.w   #8,%d1
+        or.w    %d1,%d0
+1:
         move.w  pad_held,%d1
         not.w   %d1
         and.w   %d0,%d1

@@ -25,6 +25,11 @@ static double diff(double a) { return a - 360 * floor((a + 180) / 360); }
 
 static void speed_up(double kmh) { start(0); for (int i = 0; KMH(speed) < kmh && i < 1500; i++) step(P_B); }
 
+static void corner_from(const char *name, u16 pedals) {          /* a second and a half of full right from here */
+    double turned = 0, nose_at = 0, w = way_now(), h = heading;
+    for (int i = 1; i <= 75; i++) { step(P_RIGHT | pedals); turned += diff(way_now() - w); w = way_now(); nose_at += (s16)(heading - (u16)h) * 360. / 65536; h = heading; }
+    printf("  full right 1.5s, %-5s: %3.0f km/h, travel %3.0f nose %3.0f\n", name, KMH(total()), turned, nose_at);
+}
 /* up to speed in a straight line, then a second and a half of full right with the given pedals */
 static void corner(double kmh, u16 pedals, const char *name) {
     speed_up(kmh);
@@ -53,7 +58,7 @@ static void bend(double kmh, double to, int lift) {
     printf("  in at %3.0f %s, let go at %2.0f: nose ends at %3.0f, slides up to %2.0f degrees, slowest %3.0f, gripping again after %.1fs at %3.0f km/h, %2.0fm on and %2.0fm across\n",
            kmh, lift ? "braking" : "flat out", to, nose_at, slip, low, out / 50., KMH(total()), pz / 4096. - z0, px / 4096. - x0);
 }
-int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road */
+int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road, 3 stopping, grass and the air */
     int part = n_args > 1 ? atoi(arg[1]) : 0, bad = 0;
     open_field = part == 0;
     if (part == 0) {
@@ -65,6 +70,33 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
         for (int v = 10; v <= 150; v += v < 30 ? 20 : v < 60 ? 30 : 30) { corner(v, P_B, "power"); corner(v, 0, "coast"); corner(v, P_A, "brake"); }
         printf("a bend, driven out on the power\n");
         for (int v = 60; v <= 150; v += 30) for (int b = 0; b < 2; b++) bend(v, 75, b);
+    }
+    if (part == 3) {
+        /* let go of everything all over the hilly courses: it has to stop, and stay stopped */
+        for (int k = 1; k < 5; k += 3) {
+            int stops = 0, moved = 0, longest = 0; double steep = 0;
+            start(k << 4);
+            for (int n = 0; n < 60; n++) {
+                val[T_AUTO] = 1; for (int i = 0; i < 90; i++) step(0);
+                val[T_AUTO] = 0; int i; for (i = 0; i < 1500 && (vx || vz); i++) { step(0); }
+                if (i > longest) longest = i;
+                if (i < 1500) stops++;
+                s32 x = px, z = pz; for (int j = 0; j < 150; j++) step(0);
+                if (px != x || pz != z) { moved++; bad++; }
+                if (abs(nose) > steep) steep = abs(nose);
+            }
+            printf("course %d: let go 60 times, stopped %d, moved again %d, longest %.1fs, steepest nose %.0f\n", k, stops, moved, longest / 50., steep);
+            if (stops < 60 || longest > 400) bad++;
+        }
+        for (int grass = 0; grass < 4; grass++) {
+            open_field = 1 + grass * 2; printf("%s\n", grass == 0 ? "road" : grass == 1 ? "left wheels on grass" : grass == 2 ? "right wheels on grass" : "all on grass");
+            start(0); for (int i = 0; i < 1500; i++) step(P_B); printf("  top %.0f km/h", KMH(speed));
+            open_field = 1; speed_up(120); open_field = 1 + grass * 2; for (int i = 0; i < 100; i++) step(0); printf(", 120 coasting 2s to %.0f, pulled round %.0f degrees\n", KMH(total()), diff(heading * 360. / 65536));
+            open_field = 1; speed_up(100); open_field = 1 + grass * 2; corner_from("power", P_B); open_field = 1; speed_up(100); open_field = 1 + grass * 2; corner_from("hand", P_C);
+        }
+        open_field = 1; speed_up(120); int was = nose; high += 65536 * 3; floor_y = high - 65536 * 3; flying = 1; printf("dropped from 3m: nose");
+        for (int i = 0; i < 60 && flying; i++) { step(0); if (i % 8 == 7) printf(" %d", nose - was); } printf("\n");
+        return bad;
     }
     if (part == 2) {                    /* drive off every course at speed, both sides, and watch it being put back */
         for (u16 k = 0; k < sizeof courses / sizeof *courses; k++) for (int side = 0; side < 2; side++) {

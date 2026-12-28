@@ -7,10 +7,11 @@
 
 The road plane is 512x512: four sets of 128 rows. Each row of a set is a road of one width
 (row_width below), so choosing a row chooses a width; the last row is road all the way across. Sets: 0 grass light, 1 grass dark,
-2 cliff and water light, 3 cliff and water dark. Rows 0 and 1 of set 0 are see-through: they are the
-sky (two of them because a tilted road sets its scroll every second line).
+2 cliff and water light, 3 cliff and water dark. The first four rows of set 0 are see-through, for the sky.
 """
 import math, os, struct, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from art import swap, nearest, rgb, car_palettes, PAINT
 OUT = sys.argv[1]
 os.makedirs(OUT, exist_ok=True)
 
@@ -85,19 +86,28 @@ def hsh(*a):
     return h >> 13
 
 
-def row_width(row):         # half width in pixels: every pixel up to 48, then every second one
-    return 256 if row == 127 else row if row <= 48 else 48 + (row - 48) * 2
+CLEAR = 4                  # empty rows at the top, for the sky. It uses rows 2 and 3. On a tilted road the leftmost column can
+                           # get the next pair of lines' scroll a line early, and then it shows row 1, not the all-road
+                           # row before row 0 (brown dashes down the left edge)
+
+
+def row_width(row):         # half width in pixels: every pixel from 2 to 44, then every second one
+    return 256 if row == 127 else row - 2 if row <= 46 else 44 + (row - 46) * 2
+
+
+FAR = 32                   # half width in pixels: narrower than this, both shades of the bands are the same. At 20 they
+                           # flickered on hills, about twice as much (measured).
 
 
 def road_px(side, dark, row, dx):
-    if side == 0 and row < 2:
+    if side == 0 and row < CLEAR:
         return FOAM if dark else 0      # dark: the sky in two-player mode, where there's no backdrop
     r = row_width(row)
     if row == 127:
         return ROAD_D if dark else ROAD_L
     x = dx + 0.5
     u = abs(x) / max(r, 1)
-    far = r < 20            # both shades match far away, or the bands shimmer
+    far = r < FAR           # both shades match far away, or the bands shimmer
     lite = not dark or far
     if u < 1:
         if 0.30 < u < 0.52 and r > 8:
@@ -126,6 +136,9 @@ def road_px(side, dark, row, dx):
 
 
 road_img = [[road_px(s >> 1, s & 1, r, x - 256) for x in range(512)] for s in range(4) for r in range(128)]
+built_in = list(road_pal)
+road_img, road_pal = swap('road', road_img, road_pal)
+road_img[:CLEAR] = [[0] * 512] * CLEAR     # the sky has to be see-through
 ROAD_BASE = 65
 road = Tiles(ROAD_BASE)
 road_map = plane(road_img, road, 0x8000)      # high priority, palette 0
@@ -153,35 +166,52 @@ def back_px(x, y):
         return 6 if h > far_r[x] - 3 else 7
     for i, (lim, c) in enumerate(SKY):
         if y < lim:
-            if lim - y <= 4 and (x + y) & 1:      # dithered join
-                return SKY[i + 1][1]
-            return c
+            return c                              # no dithered joins: they crawl when the backdrop moves
 
 
 back_img = [[back_px(x, y) for x in range(512)] for y in range(512)]
+back_img, back_pal = swap('backdrop', back_img, back_pal)
 BACK_BASE = ROAD_BASE + len(road.data)
 back = Tiles(BACK_BASE)
 back_map = plane(back_img, back, 0x2000)      # low priority, palette 1
 CAR_TILE = BACK_BASE + len(back.data)
-total = CAR_TILE + 128 + 8 + 1 + 64     # two cars, 8 black mask tiles, one clear one, two shadows
+total = CAR_TILE + 128 + 8 + 1 + 64 + 48     # two cars, 8 black mask tiles, one clear one, two shadows, 12 bits of dirt
 print('tiles: road %d, backdrop %d, total with cars %d of 1344' % (len(road.data), len(back.data), total))
-assert total <= 1344
+assert total <= 1344, 'too many different 8x8 tiles in the road and backdrop: %d over' % (total - 1344)
 
 # ---------------------------------------------------------------- car colours, 2-13: see gen_car.py
-base = [0, 0, 0, 0, 0, md(1, 2, 3), md(1, 1, 1), md(5, 5, 5), md(7, 1, 1), 0, md(0, 0, 0), md(7, 7, 5), 0, 0, 0, 0]
-BODY = {'037': [md(7, 7, 7), md(6, 6, 6), md(4, 4, 5), md(7, 7, 6), md(6, 3, 0), md(0, 3, 3)],
-        'QUATTRO': [md(6, 5, 1), md(5, 4, 1), md(4, 2, 0), md(7, 7, 6), md(1, 1, 1), md(6, 1, 0)],
-        'METRO': [md(2, 3, 7), md(1, 2, 6), md(1, 1, 4), md(6, 6, 7), md(7, 7, 7), md(6, 1, 1)]}
-car_pals = b''
-for b in BODY.values():
-    p = list(base)
-    p[2], p[3], p[4], p[9], p[12], p[13] = b
-    car_pals += struct.pack('>16H', *p)
+car_pals = b''.join(struct.pack('>16H', *p) for p in car_palettes())
 hud_pal = [0, 0] + [0] * 12 + [md(7, 6, 1), md(7, 7, 7)]
+
+# ---------------------------------------------------------------- dirt thrown up by the wheels: 16x16, the road's palette
+def puff(kind, frame):
+    lite, mid, dark = ((EDGE_L, SAND, ROAD_L), (GR_F, GR_L, GR_D), (EDGE_L, FOAM, EDGE_L))[kind]      # dirt, grass, snow
+    size = (4.5, 6.6, 8, 8.4)[frame]                    # spreads out and breaks up
+    full = (1, .95, .75, .42)[frame]
+
+    def px(x, y):
+        dx, dy = x - 7.5, y - 7.5
+        r = math.hypot(dx, dy) / (size * (.8 + .2 * math.sin(3 * math.atan2(dy, dx) + frame * 2 + kind)))
+        lump = hsh(x >> 1, y >> 1, frame, kind) % 100 / 100         # lumps of two pixels, or it's just noise
+        if r > 1 or lump > full * (1.25 - r * .5):
+            return 0
+        return lite if dy < -size * .25 else dark if dy > size * .4 else mid
+    return [[px(x, y) for x in range(16)] for y in range(16)]
+
+
+def puff_tiles(img):
+    return b''.join(pack([img[ty + y][tx + x] for y in range(8) for x in range(8)]) for tx in (0, 8) for ty in (0, 8))
+
+
+# a sheet: dirt, grass, snow down it, four ages across. If the road's colours changed, use the nearest
+to = [0] + [nearest(rgb(c), road_pal) for c in built_in[1:]]
+sheet = [sum(([to[v] for v in puff(k, f)[y]] for f in range(4)), []) for k in range(3) for y in range(16)]
+sheet, _ = swap('dirt', sheet, road_pal, new_colours=False)
+puffs = b''.join(puff_tiles([row[f * 16:f * 16 + 16] for row in sheet[k * 16:k * 16 + 16]]) for k in range(3) for f in range(4))
 
 # ---------------------------------------------------------------- art.bin: offsets table then blobs
 blobs = [font, road.pack(), road_map, back.pack(), back_map,
-         struct.pack('>16H', *road_pal), struct.pack('>16H', *back_pal), car_pals, struct.pack('>16H', *hud_pal)]
+         struct.pack('>16H', *road_pal), struct.pack('>16H', *back_pal), car_pals, struct.pack('>16H', *hud_pal), puffs]
 head, body, off = [], b'', len(blobs) * 8
 for b in blobs:
     b += b'\0' * (-len(b) % 4)
@@ -253,7 +283,7 @@ h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d}' % (
 h.write('static const s16 sintab[1024] = {%s};\n' % ','.join(str(round(16384 * math.sin(i * math.pi / 512))) for i in range(1024)))
 h.write('static const u16 sectab[257] = {%s};\n' % ','.join(str(round(4096 * min(15.9, 1 / max(.01, math.cos(i * math.pi / 512))))) for i in range(257)))
 h.write('static const u16 atantab[257] = {%s};\n' % ','.join(str(round(math.atan(i / 256) * 32768 / math.pi)) for i in range(257)))
-h.write('static const s16 rowtab[257] = {%s};\n' % ','.join(str(max(2, w) if w <= 48 else 127 if w == 256 else min(126, 48 + (w - 48) // 2)) for w in range(257)))
+h.write('static const s16 rowtab[257] = {%s};\n' % ','.join(str(max(2, w) + 2 if w <= 44 else 127 if w == 256 else min(126, 46 + (w - 44) // 2)) for w in range(257)))
 h.close()
 open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s};\n'
-    % (len(COURSES), len(BODY), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c for c in BODY)))
+    % (len(COURSES), len(PAINT), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c for c in PAINT)))

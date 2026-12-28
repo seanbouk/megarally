@@ -331,20 +331,34 @@ In a tilted corner with a rival, each car's picture changes about 12 to 25 times
 | | ms |
 |---|---|
 | Road, one view | 7.2 (up to 9 on hills) |
-| Handling, one car | 1.1 |
+| Handling, one car, with left and right wheels on their own ground and the dirt they throw up | 1.5 (it was 1.1 without) |
 | One printed car, every frame | 6.1 (half that at 25fps) |
 | Tilt | 4 more for its tables, 0.5 more road; main CPU goes from 36% to 60% |
 | Rival's place on the road | 0.4 |
 
-**Known faults:** a rival behind a crest isn't hidden. The leftmost visible column of a tilted view
-sometimes shows a thin brown fleck in the sky (it did in step 1 as well, more often).
+**Known faults:** a rival behind a crest isn't hidden.
+(The brown dashes down the left of tilted views are fixed: `CLEAR` in `gen_game.py`.)
+
+## Step 3 results so far (measured 28 December, Genesis Plus GX, PAL)
+- **Dropped frames in about 1,500, autopilot:** one car 0 on every course but MIX (3). With a rival 4, 4, 0, 4
+  and 28 (MIX). Two players 0. Average sub CPU 15-16.5ms of 20 with one car, 17 with a rival.
+- **Dirt from the wheels** says how loose the grip is: more when sliding, spinning up, braking, on the
+  handbrake, landing or on grass. Eight bits a player, 16x16, four frames, thrown from each wheel in turn and
+  left where they fell, so the trail shows where the car is really going. Copying nothing each frame, it costs
+  about 0.4ms with the wheel surfaces. The limit is sprites on a line (20): car and shadow use 10.
+- **Wheels on different ground:** left and right only. Grip and drag are averaged, and the side
+  on the grass drags the nose round to it. Which wheels are driven, and limited slip or open, can come later as
+  a number per car.
+- **Road width** is a live setting (WIDE, metres). Now 10; it was 8. Dropped frames on BANKS and MIX with one car:
+  10m 0 and 8, 12m 2 and 38, 13m 68 and 38; none on untilted courses at any width. (Measured before the last
+  small changes; MIX is now 3 at 10m.) So 10m everywhere, wider where there's no tilt.
 
 ## Where to start (agreed order, 27 December)
 Everything runs on a disc from the start, launched with `run.bat`.
 1. (Done.) Arcade grid and floor: a plain cars x courses grid that starts any pair, with test courses
    for hills, tilt and roadsides. Pad controls change the settings live, and an on-screen
    readout shows the cost. Find the tilt limit by eye.
-2. (Built, waiting for Sean's verdict.) Measurements on the same disc: line interrupt cost, DMA per frame, the window-masked
+2. (Done.) Measurements on the same disc: line interrupt cost, DMA per frame, the window-masked
    two-player split, and the graphics chip drawing 8 printed panels, for one car and for two.
 3. Handling and rivals: 037 and long Quattro on the same gravel corner; then the Metro. CPU
    rivals to overtake, finishing positions, medals, and saving to the Mega CD's backup RAM.
