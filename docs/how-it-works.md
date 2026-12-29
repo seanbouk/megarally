@@ -64,9 +64,9 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - The handbrake halves the grip and turns the car half as much again.
 - **Rolling over** (`roll_over`, `tumble`): it goes over once if it lands hard (`ROLL_HIT`), at least 40 degrees
   sideways and faster sideways than the ROLL setting (in 5km/h; 0 is never). It lasts 44 steps. Its travel swings
-  round to where it points, for about 15% of its speed. If it's off the road pointing further away, or nearly
-  backwards, the roll turns it back too. `my_car` lifts it so its corners roll on the ground. In the air or
-  rolling it can be 50m from the road before it's put back, not 24.
+  round to where it points, for about 15% of its speed. The roll doesn't turn the car itself
+  (it used to, towards the road; Sean found that odd). `my_car` lifts it so its corners roll on the ground. In the air or
+  rolling it can be 50m from the road before it's put back, not 24, and after a roll too until it's been near the road.
 - **Rivals** (`rivals.h`): seven, each a distance round the course, a place across it and a speed that drops for
   bends. They start 120m apart (Sean: 80m made it obvious that one had gone and another come on) and queue rather than close up, so only the nearest is drawn. The ones near us move
   every step, the rest four steps at once in turn. `touch` treats both cars as boxes: they swap speed by weight

@@ -45,6 +45,7 @@ static ME s32 high, floor_y, climb;     /* the car's height and the ground's, 1/
 static ME s16 nose, dive, dive_v, hang, hang_v;        /* uphill angle (as tip); body's own pitch on its springs; wheels below the body, 1/256 m */
 static ME u16 flying, tipping;        /* tipping: how fast the nose is dropping, 1/16 */
 static ME u16 rolling, roll_way;      /* steps left of rolling over; the way it's travelling meanwhile */
+static ME u16 rolled;                  /* it has rolled, and hasn't been near the road since */
 static ME s16 roll_by, roll_sp;       /* how much it turns over each step, right side down; its speed, 1/4096 m per step */
 static ME u16 lap, race, laptime, last, best, finished;
 #ifdef OPEN_FIELD
@@ -102,7 +103,7 @@ static __attribute__((noinline)) void start(u16 cmd) {
     seg = 0; px = s->x << 5; pz = s->z << 5;
     vx = vz = 0; heading = yaw = s->head; turning = steer = lat = speed = along = tip = 0; spin = 0;
     cam_y = ground = seg_y(s); slope = 0; bank_now = 0;
-    high = floor_y = floor_was = (s32)ground << 9; climb = 0; nose = dive = dive_v = hang = hang_v = 0; flying = rolling = 0;
+    high = floor_y = floor_was = (s32)ground << 9; climb = 0; nose = dive = dive_v = hang = hang_v = 0; flying = rolling = rolled = 0;
     lap = 1; race = laptime = last = best = finished = 0;
 }
 
@@ -118,8 +119,6 @@ static s16 limit(s16 a) {
 
 #define BRAKE   260            /* 1/65536 m per step per step: 10 m/s2 */
 #define FULL    1400           /* 1/4096 m per step (62km/h): past this the turn rate climbs a quarter as fast */
-#define ROLL_ASTRAY 12000      /* 66 degrees */
-#define ROLL_BACK   2700       /* 15 */
 #define DROOP   56             /* how far the wheels hang down in the air, 1/256 m */
 
 /* The car's height, and its body on the springs. It simply falls, and the ground pushes it up, so it
@@ -129,7 +128,7 @@ static ME u16 splash;            /* bits of dirt still to come from landing */
 /* Coming down hard while going sideways, the wheels on the leading side dig in and it goes over them,
    once, back onto its wheels. While it does, its travel swings round to where it points, and it only
    loses a little speed: so turning too hard over a jump, and landing off the outside of the bend,
-   sends it back the right way. */
+   can send it back the right way. Nothing turns the car itself: it goes where it was pointing. */
 #define ROLL_STEPS 44
 #define ROLL_HIT   5000          /* 1/65536 m per step: 3.8m/s, a fall of about 0.7m */
 static void roll_over(s32 hit) {
@@ -141,18 +140,14 @@ static void roll_over(s32 hit) {
     roll_way = direction(wx, wz);
     roll_sp = af > al ? af + ((al * 3) >> 3) : al + ((af * 3) >> 3);
 }
-static void tumble(u16 run) {                                    /* run: the way the course goes here */
-    /* don't send it off backwards, or further from the road if it's beside it */
-    s16 astray = heading - run, most = lat > edge ? -ROLL_BACK : ROLL_ASTRAY, least = lat < -edge ? ROLL_BACK : -ROLL_ASTRAY;
-    if (astray > most) heading -= divu((u16)(astray - most), rolling);         /* spread over the whole roll */
-    if (astray < least) heading += divu((u16)(least - astray), rolling);
+static void tumble(void) {
     roll_way += divs((s16)(heading - roll_way), rolling);
     rolling--;
     roll_sp -= roll_sp >> 8;
     speed = roll_sp;
     vx = muls(sn(roll_way), speed) >> 10; vz = muls(cs(roll_way), speed) >> 10;
     turning = 0;
-    if (!rolling) { hang_v = -16; splash = 4; }                  /* down on its wheels */
+    if (!rolling) { hang_v = -16; splash = 4; rolled = 1; }                  /* down on its wheels */
 }
 static void springs(s16 push) {
     s32 rise = floor_y - high;                                   /* what the ground did under a car that's on it */
@@ -253,7 +248,7 @@ static __attribute__((noinline)) void step(u16 pad) {
     if (!rolling) heading += turning;
 
     s16 push = 0;                                                /* what the body leans against */
-    if (rolling) { tumble(s->head); churn = 110; }
+    if (rolling) { tumble(); churn = 110; }
     else if (!flying) {                                          /* in the air nothing changes where it's going */
         s16 sh = sn(heading), ch = cs(heading);
         s32 f = (muls(wx, sh) + muls(wz, ch)) >> 10;             /* forwards and sideways, 1/65536 m per step */
@@ -342,9 +337,10 @@ static __attribute__((noinline)) void step(u16 pad) {
         s = &co->seg[seg];
     }
     s16 wide_of = lat < 0 ? -lat : lat, away = wide_of - (strayed < 0 ? -strayed : strayed);
-    if (!open_field && (wide_of > 6400 || (wide_of > 3072 && away >= 0 && !rolling && !flying))) {      /* lost, and not on its way back: back on the road */
+    if (wide_of < 3072 && !rolling) rolled = 0;
+    if (!open_field && (wide_of > 6400 || (wide_of > 3072 && away >= 0 && !rolling && !flying && !rolled))) {      /* lost, and not on its way back: back on the road */
         px = s->x << 5; pz = s->z << 5; vx = vz = 0; speed = 0; heading = yaw = s->head;
-        ground = cam_y = seg_y(s); high = floor_y = floor_was = (s32)ground << 9; climb = 0; flying = rolling = 0;
+        ground = cam_y = seg_y(s); high = floor_y = floor_was = (s32)ground << 9; climb = 0; flying = rolling = rolled = 0;
         turning = steer = lat = along = nose = 0;
     }
     /* The camera looks where the car is going, leaning a little towards where it points, and swings in

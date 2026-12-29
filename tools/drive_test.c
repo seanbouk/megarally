@@ -137,7 +137,7 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
     if (part == 4) {
         /* from every other piece of the hilly courses, at three speeds: turn hard one way as it takes off */
         for (int k = 1; k < 5; k += 3) for (int dir = 0; dir < 2; dir++) {
-            int lands = 0, rolls = 0, shown = 0;
+            int lands = 0, rolls = 0, shown = 0, lost = 0;
             start(k << 4);
             for (int from = 0; from < co->n; from += 2) for (int hold = 15; hold <= 60; hold += 15) for (int go = 2400; go <= 3400; go += 500) {
                 start(k << 4); seg = from;
@@ -149,16 +149,17 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
                     if (f) up++; step(P_B | (up && left-- > 0 ? dir ? P_RIGHT : P_LEFT : 0));
                     if (f && !flying && up > 15) { lands++; done = 1; }
                     if (rolling && !r) {
-                        rolls++; int n = 0, at = seg; double l0 = lat / 128., c0 = diff((heading - co->seg[seg].head) * 360. / 65536);
-                        while (rolling && n < 200) { step(P_B); n++; }
+                        rolls++; int n = 0, at = seg; u16 h0 = heading; double l0 = lat / 128., c0 = diff((heading - co->seg[seg].head) * 360. / 65536);
+                        double far = 0; while (rolling && n < 200) { far = fabs(lat / 128.); step(P_B); n++; }
+                        if (!speed && !lat) { lost++; if (far < 48) { bad++; printf("  BAD: put back from %.0fm\n", far); } continue; }
                         double e = diff(heading * 360. / 65536 - way_now());
-                        if (n != ROLL_STEPS || fabs(e) > 2 || KMH(total()) > v || KMH(total()) < v * .75) { bad++; printf("  BAD: %d steps, %.1f degrees out, %.0f to %.0f km/h\n", n, e, v, KMH(total())); }
+                        if (n != ROLL_STEPS || heading != h0 || fabs(e) > 2 || KMH(total()) > v || KMH(total()) < v * .75) { bad++; printf("  BAD: %d steps, %.1f degrees out, %.0f to %.0f km/h\n", n, e, v, KMH(total())); }
                         if (shown++ % 25 == 0) printf("  piece %3d, turned for %.1fs: landed %3.0f degrees sideways, %4.1fm across, facing %3.0f from the course; %3.0f km/h to %3.0f, now %3.0f from the course\n",
                             at, hold / 50., a, l0, c0, v, KMH(total()), diff((heading - co->seg[seg].head) * 360. / 65536));
                     }
                 }
             }
-            printf("course %d turning %s: %d landings, %d rolls\n", k, dir ? "right" : "left", lands, rolls);
+            printf("course %d turning %s: %d landings, %d rolls, %d of them over 50m from the road and put back\n", k, dir ? "right" : "left", lands, rolls, lost);
         }
         return bad;
     }
