@@ -58,7 +58,7 @@ static void bend(double kmh, double to, int lift) {
     printf("  in at %3.0f %s, let go at %2.0f: nose ends at %3.0f, slides up to %2.0f degrees, slowest %3.0f, gripping again after %.1fs at %3.0f km/h, %2.0fm on and %2.0fm across\n",
            kmh, lift ? "braking" : "flat out", to, nose_at, slip, low, out / 50., KMH(total()), pz / 4096. - z0, px / 4096. - x0);
 }
-int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road, 3 stopping, grass and the air */
+int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road, 3 stopping, grass and the air, 4 rolling over */
     int part = n_args > 1 ? atoi(arg[1]) : 0, bad = 0;
     open_field = part == 0;
     if (part == 0) {
@@ -98,6 +98,34 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
         for (int i = 0; i < 60 && flying; i++) { step(0); if (i % 8 == 7) printf(" %d", nose - was); } printf("\n");
         return bad;
     }
+    if (part == 4) {
+        /* from every other piece of the hilly courses, at three speeds: turn hard one way as it takes off */
+        for (int k = 1; k < 5; k += 3) for (int dir = 0; dir < 2; dir++) {
+            int lands = 0, rolls = 0, shown = 0;
+            start(k << 4);
+            for (int from = 0; from < co->n; from += 2) for (int hold = 15; hold <= 60; hold += 15) for (int go = 2400; go <= 3400; go += 500) {
+                start(k << 4); seg = from;
+                px = co->seg[from].x << 5; pz = co->seg[from].z << 5; heading = yaw = co->seg[from].head;
+                high = floor_y = (s32)seg_y(&co->seg[from]) << 9; vx = muls(sn(heading), go) >> 10; vz = muls(cs(heading), go) >> 10; speed = go;
+                int left = hold, done = 0, up = 0;
+                for (int i = 0; i < 90 && !done; i++) {
+                    int f = flying, r = rolling; double a = diff(heading * 360. / 65536 - way_now()), v = KMH(total());
+                    if (f) up++; step(P_B | (up && left-- > 0 ? dir ? P_RIGHT : P_LEFT : 0));
+                    if (f && !flying && up > 15) { lands++; done = 1; }
+                    if (rolling && !r) {
+                        rolls++; int n = 0, at = seg; double l0 = lat / 128., c0 = diff((heading - co->seg[seg].head) * 360. / 65536);
+                        while (rolling && n < 200) { step(P_B); n++; }
+                        double e = diff(heading * 360. / 65536 - way_now());
+                        if (n != ROLL_STEPS || fabs(e) > 2 || KMH(total()) > v || KMH(total()) < v * .75) { bad++; printf("  BAD: %d steps, %.1f degrees out, %.0f to %.0f km/h\n", n, e, v, KMH(total())); }
+                        if (shown++ % 25 == 0) printf("  piece %3d, turned for %.1fs: landed %3.0f degrees sideways, %4.1fm across, facing %3.0f from the course; %3.0f km/h to %3.0f, now %3.0f from the course\n",
+                            at, hold / 50., a, l0, c0, v, KMH(total()), diff((heading - co->seg[seg].head) * 360. / 65536));
+                    }
+                }
+            }
+            printf("course %d turning %s: %d landings, %d rolls\n", k, dir ? "right" : "left", lands, rolls);
+        }
+        return bad;
+    }
     if (part == 2) {                    /* drive off every course at speed, both sides, and watch it being put back */
         for (u16 k = 0; k < sizeof courses / sizeof *courses; k++) for (int side = 0; side < 2; side++) {
             start(k << 4); int back = 0, seen = 0; double worst = 0, ever = 0;
@@ -114,15 +142,15 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
     }
     /* the autopilot on every course */
     for (u16 k = 0; part == 1 && k < sizeof courses / sizeof *courses; k++) {
-        start(k << 4); lap_started = 0; robot = 1; int n = 0, off = 0, far = 0, air = 0, top = 0, hops = 0, was = 0;
+        start(k << 4); lap_started = 0; robot = 1; int rolls = 0, n = 0, off = 0, far = 0, air = 0, top = 0, hops = 0, was = 0;
         for (; !finished && n < 20000; n++) {
-            step(0); int l = lat < 0 ? -lat : lat; if (l > 560) off++; if (l > far) far = l;
+            int r = rolling; step(0); if (rolling && !r) rolls++; int l = lat < 0 ? -lat : lat; if (l > 560) off++; if (l > far) far = l;
 #ifdef HAS_AIR
             int h = (high - floor_y) >> 9; if (flying) air++; if (flying && !was) hops++; was = flying; if (h > top) top = h;
 #endif
         }
         robot = 0;
-        printf("course %d: %s %.1fs, best lap %.1f, off the road %.1fs, furthest %.1fm, %d jumps, %.1fs in the air, highest %.2fm\n", k,
-               finished ? "race" : "DID NOT FINISH", race / 50., best / 50., off / 50., far / 128., hops, air / 50., top / 128.);
+        printf("course %d: %s %.1fs, best lap %.1f, off the road %.1fs, furthest %.1fm, %d jumps, %.1fs in the air, highest %.2fm, %d rolls\n", k,
+               finished ? "race" : "DID NOT FINISH", race / 50., best / 50., off / 50., far / 128., hops, air / 50., top / 128., rolls);
     }
 }

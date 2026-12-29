@@ -154,7 +154,7 @@ static u16 menu(void) {             /* 1: tests wanted */
 static u16 pct(u16 ticks) { return divu(mulu(ticks, 100), 651); }     /* 651 x 30.72us = one PAL frame */
 
 static void hud(const Info *f) {
-    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "CARS", "AUTO" };
+    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "CARS", "AUTO" };
     static u16 turn;                                /* tilted views are short of time: a row each frame in turn */
     turn ^= 1;
     if (f->mode != M_TILT || turn) {

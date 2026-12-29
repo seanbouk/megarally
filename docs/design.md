@@ -344,6 +344,10 @@ In a tilted corner with a rival, each car's picture changes about 12 to 25 times
   and 4 (MIX). Average sub CPU 14.5-15.8ms of 20 with one car, 15.8-16.8 with a rival (29 December).
 - **Smeared road under the horizon** (Sean's video, 29 December): a road going sideways up or down a hill was
   drawn far too wide. Fixed and checked against true perspective with `tools/road_truth.py`.
+- **Rolling over** (Sean's idea, 29 December): turn too hard over a big jump, land sideways, and the car rolls once
+  and drives off the way it faces, a little slower. It shows off the 3D car and gets people back on course. It
+  draws no more panels than an upright car. On MIX, rolling again and again, it dropped 11 frames in about 1,500
+  alone and 42 with the rival. The autopilot never rolls.
 - **Dirt from the wheels** says how loose the grip is: more when sliding, spinning up, braking, on the
   handbrake, landing or on grass. Eight bits a player, 16x16, four frames, thrown from each wheel in turn and
   left where they fell, so the trail shows where the car is really going. Copying nothing each frame, it costs

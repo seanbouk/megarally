@@ -19,7 +19,7 @@ ARG=0x7FFF0
 txt=open(W+'courses.h').read()
 C=[np.array([[int(v) for v in m.split(',')] for m in re.findall(r'\{(-?\d+(?:,-?\d+){6})\}',b)]) for b in re.findall(r'course\d\[\] = \{(.*?)\};',txt,re.S)]
 def run(c):
-    calls=['0 @%x=0000%04x !start'%(ARG,c<<4|c%3),'0 @%x=0001 !step'%(sym['val']+26)]
+    calls=['0 @%x=0000%04x !start'%(ARG,c<<4|c%3),'0 @%x=0001 !step'%(sym['val']+28)]
     for i in range(150):
         calls+=['0 @%x=00000000 !step'%ARG]*(11)+['0 !view','0 !road']
     o=subprocess.run(TOOL+['--load-addr','0x10000','--out','%x:%x'%(sym['lvs']+64,352),'--out','%x:%x'%(sym['lhs']+128,704),'--out','%x:%x'%(sym['rd'],80),LW+'sub.bin',LW+'sub.sym','road'],input='\n'.join(calls)+'\n',capture_output=True,text=True)

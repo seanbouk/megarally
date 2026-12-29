@@ -62,6 +62,11 @@ work starts at the vblank interrupt (line 224), not at line 208.
   a little drag and less push. With one side on it, the car gets the average and is pulled round to that side.
 - With no pedal pressed the car slows, harder the slower it goes, then stops dead and stays there, on any hill.
 - The handbrake halves the grip and turns the car half as much again.
+- **Rolling over** (`roll_over`, `tumble`): it goes over once if it lands hard (`ROLL_HIT`), at least 40 degrees
+  sideways and faster sideways than the ROLL setting (in 5km/h; 0 is never). It lasts 44 steps. Its travel swings
+  round to where it points, for about 15% of its speed. If it's off the road pointing further away, or nearly
+  backwards, the roll turns it back too. `my_car` lifts it so its corners roll on the ground. In the air or
+  rolling it can be 50m from the road before it's put back, not 24.
 - `throw_dirt` drops a puff at a wheel whenever enough slipping has added up; `place_puffs` puts them on screen.
   Bits nearer than the car are drawn over it.
 - The numbers are `val` in `sub.c`: TURN, BODY, GRIP, KEEP, PUSH, GRAV, NOSE. They can be changed live (X, Y, Z).

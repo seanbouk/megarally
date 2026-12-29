@@ -40,9 +40,12 @@ static ME s16 turning;           /* how fast the body is turning, per step */
 static ME s16 steer, lat, along;        /* smoothed steering; distance from the centreline and along this piece, 1/128 m */
 static ME s16 speed;             /* forward, 1/4096 m per step */
 static ME s16 cam_y, ground, slope, tip, bank_now;      /* slope: smoothed; tip: right here */
+static ME s32 floor_was;         /* floor_y a step ago */
 static ME s32 high, floor_y, climb;     /* the car's height and the ground's, 1/65536 m; its speed upwards, per step */
 static ME s16 nose, dive, dive_v, hang, hang_v;        /* uphill angle (as tip); body's own pitch on its springs; wheels below the body, 1/256 m */
 static ME u16 flying, tipping;        /* tipping: how fast the nose is dropping, 1/16 */
+static ME u16 rolling, roll_way;      /* steps left of rolling over; the way it's travelling meanwhile */
+static ME s16 roll_by, roll_sp;       /* how much it turns over each step, right side down; its speed, 1/4096 m per step */
 static ME u16 lap, race, laptime, last, best, finished;
 #ifdef OPEN_FIELD
 static u16 open_field;
@@ -60,11 +63,12 @@ static u16 tun = T_TURN;
    PUSH  the engine, 10/65536 m per step per step (26 = 1g)
    GRAV  gravity, the same (26 is real)
    NOSE  how front-heavy it is: how quickly the nose drops in the air
-   WIDE  the road, in metres */
-/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE CARS AUTO */
-static u16 val[T_COUNT] =          { 12,   9,  15,   3,  32,  30,   3,  10,  12,   4,   5,   0,   1,   0 };
-static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,   2,   1 };
-static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   1,   0 };
+   WIDE  the road, in metres
+   ROLL  how fast it must be going sideways to roll when it lands hard, in 5km/h; 0: never */
+/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL CARS AUTO */
+static u16 val[T_COUNT] =          { 12,   9,  15,   3,  32,  30,   3,  10,  12,   4,   5,   0,  12,   1,   0 };
+static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30,   2,   1 };
+static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,   1,   0 };
 
 /* direction of (x, z): 0 is +z, positive to the right */
 static u16 direction(s16 x, s16 z) {
@@ -95,7 +99,7 @@ static __attribute__((noinline)) void start(u16 cmd) {
     seg = 0; px = s->x << 5; pz = s->z << 5;
     vx = vz = 0; heading = yaw = s->head; turning = steer = lat = speed = along = tip = 0; spin = 0;
     cam_y = ground = seg_y(s); slope = 0; bank_now = 0;
-    high = floor_y = (s32)ground << 9; climb = 0; nose = dive = dive_v = hang = hang_v = 0; flying = 0;
+    high = floor_y = floor_was = (s32)ground << 9; climb = 0; nose = dive = dive_v = hang = hang_v = 0; flying = rolling = 0;
     lap = 1; race = laptime = last = best = finished = 0;
 }
 
@@ -111,11 +115,42 @@ static s16 limit(s16 a) {
 
 #define BRAKE   260            /* 1/65536 m per step per step: 10 m/s2 */
 #define FULL    1400           /* 1/4096 m per step (62km/h): past this the turn rate climbs a quarter as fast */
+#define ROLL_ASTRAY 12000      /* 66 degrees */
+#define ROLL_BACK   2700       /* 15 */
 #define DROOP   56             /* how far the wheels hang down in the air, 1/256 m */
 
 /* The car's height, and its body on the springs. It simply falls, and the ground pushes it up, so it
    leaves the road by itself wherever that drops away fast enough. */
 static ME u16 splash;            /* bits of dirt still to come from landing */
+
+/* Coming down hard while going sideways, the wheels on the leading side dig in and it goes over them,
+   once, back onto its wheels. While it does, its travel swings round to where it points, and it only
+   loses a little speed: so turning too hard over a jump, and landing off the outside of the bend,
+   sends it back the right way. */
+#define ROLL_STEPS 44
+#define ROLL_HIT   5000          /* 1/65536 m per step: 3.8m/s, a fall of about 0.7m */
+static void roll_over(s32 hit) {
+    s16 wx = vx >> 4, wz = vz >> 4, sh = sn(heading), ch = cs(heading);
+    s16 f = (muls(wx, sh) + muls(wz, ch)) >> 14, l = (muls(wx, ch) - muls(wz, sh)) >> 14;
+    s16 af = f < 0 ? -f : f, al = l < 0 ? -l : l;
+    if (!val[T_ROLL] || hit < ROLL_HIT || al < (s16)mulu(val[T_ROLL], 114) || al < af - (af >> 3) - (af >> 5)) return;     /* 40 degrees at least */
+    rolling = ROLL_STEPS; roll_by = l > 0 ? 65536 / ROLL_STEPS : -65536 / ROLL_STEPS;
+    roll_way = direction(wx, wz);
+    roll_sp = af > al ? af + ((al * 3) >> 3) : al + ((af * 3) >> 3);
+}
+static void tumble(u16 run) {                                    /* run: the way the course goes here */
+    /* don't send it off backwards, or further from the road if it's beside it */
+    s16 astray = heading - run, most = lat > edge ? -ROLL_BACK : ROLL_ASTRAY, least = lat < -edge ? ROLL_BACK : -ROLL_ASTRAY;
+    if (astray > most) heading -= divu((u16)(astray - most), rolling);         /* spread over the whole roll */
+    if (astray < least) heading += divu((u16)(least - astray), rolling);
+    roll_way += divs((s16)(heading - roll_way), rolling);
+    rolling--;
+    roll_sp -= roll_sp >> 8;
+    speed = roll_sp;
+    vx = muls(sn(roll_way), speed) >> 10; vz = muls(cs(roll_way), speed) >> 10;
+    turning = 0;
+    if (!rolling) { hang_v = -16; splash = 4; }                  /* down on its wheels */
+}
 static void springs(s16 push) {
     s32 rise = floor_y - high;                                   /* what the ground did under a car that's on it */
     s32 most = (s32)(speed < 0 ? -speed : speed) << 2;           /* it can't be pushed up faster than a 1 in 4 hill would */
@@ -123,9 +158,10 @@ static void springs(s16 push) {
     s16 target = 0;
     if (high <= floor_y) {
         if (flying) {                                            /* landing squashes the springs */
-            s32 hit = rise - climb;
+            s32 hit = floor_y - floor_was - climb;               /* how fast it and the ground met */
             hang_v = -(hit > 4000 ? 16 : hit >> 8);
             if (hit > 1500) splash = 4;
+            if (!rolling) roll_over(hit);
         }
         high = floor_y; climb = rise > most ? most : rise < -most ? -most : rise; flying = 0;
         nose += (tip - nose) >> 2; tipping = 0;
@@ -136,11 +172,13 @@ static void springs(s16 push) {
         target = up > DROOP ? DROOP : up;
         push = 0;
     }
+    floor_was = floor_y;
     if (push > 400) push = 400;
     if (push < -200) push = -200;                                /* any further and the front wheels poke through the bonnet */
     dive_v += (muls(push, 5) >> 4) - (dive >> 3) - (dive_v >> 2); dive += dive_v;
     if (flying) { hang += (target - hang) >> 1; hang_v = 0; }
     else { hang_v += ((target - hang) >> 2) - (hang_v >> 2); hang += hang_v; }
+    if (rolling) { hang += (DROOP - hang) >> 2; hang_v = 0; dive = dive_v = 0; }           /* the wheels hang free */
     if (hang < -20) { hang = -20; hang_v = 0; }
 }
 
@@ -209,10 +247,11 @@ static __attribute__((noinline)) void step(u16 pad) {
     u16 sides = (off & 1) + (off >> 1), churn = 0;
     s16 lag = aim - turning, by = muls(lag, val[T_BODY]) >> 6;
     turning += by ? by : lag > 0 ? 1 : lag < 0 ? -1 : 0;
-    heading += turning;
+    if (!rolling) heading += turning;
 
     s16 push = 0;                                                /* what the body leans against */
-    if (!flying) {                                               /* in the air nothing changes where it's going */
+    if (rolling) { tumble(s->head); churn = 110; }
+    else if (!flying) {                                          /* in the air nothing changes where it's going */
         s16 sh = sn(heading), ch = cs(heading);
         s32 f = (muls(wx, sh) + muls(wz, ch)) >> 10;             /* forwards and sideways, 1/65536 m per step */
         s32 l = (muls(wx, ch) - muls(wz, sh)) >> 10;
@@ -264,6 +303,7 @@ static __attribute__((noinline)) void step(u16 pad) {
     px += vx >> 4; pz += vz >> 4;
 
     /* where are we along the course? */
+    s16 strayed = lat;
     for (u16 i = 0; i < 4; i++) {
         s16 dx = (px >> 5) - s->x, dz = (pz >> 5) - s->z, a = sn(s->head), b = cs(s->head);
         along = (muls(dx, a) + muls(dz, b)) >> 14;
@@ -298,9 +338,10 @@ static __attribute__((noinline)) void step(u16 pad) {
         }
         s = &co->seg[seg];
     }
-    if (!open_field && (lat > 3072 || lat < -3072)) {                             /* lost: back on the road */
+    s16 wide_of = lat < 0 ? -lat : lat, away = wide_of - (strayed < 0 ? -strayed : strayed);
+    if (!open_field && (wide_of > 6400 || (wide_of > 3072 && away >= 0 && !rolling && !flying))) {      /* lost, and not on its way back: back on the road */
         px = s->x << 5; pz = s->z << 5; vx = vz = 0; speed = 0; heading = yaw = s->head;
-        ground = cam_y = seg_y(s); high = floor_y = (s32)ground << 9; climb = 0; flying = 0;
+        ground = cam_y = seg_y(s); high = floor_y = floor_was = (s32)ground << 9; climb = 0; flying = rolling = 0;
         turning = steer = lat = along = nose = 0;
     }
     /* The camera looks where the car is going, leaning a little towards where it points, and swings in
@@ -542,13 +583,20 @@ static void my_car(u16 b, s16 x) {
     s16 cam = val[T_CAM];
     p->yaw = heading - yaw; p->cam = atantab[cam << 3];          /* height over 16m */
     p->pitch = muls(nose, 20) - muls(slope, 8);               /* against the camera's own slope */
+    s16 up = 0;
     p->roll = lean();
+    if (rolling) {                                               /* as high as its corners need, to roll on the ground: half as wide as 0.85m, 0.6 below its middle and 0.8 above */
+        u16 over = muls(roll_by, ROLL_STEPS - rolling);
+        s16 so = sn(over), co_ = cs(over);
+        up = ((muls(so < 0 ? -so : so, 200) + (co_ < 0 ? muls(-co_, 189) : muls(co_, 141))) >> 14) - 141;      /* 1/16 pixel */
+        p->roll += over;
+    }
     p->spin = spin; p->steer = steer * 20; p->size = CAR_SIZE; p->dive = dive; p->hang = hang;
     /* 16 pixels a metre at the car; its middle is 8 pixels above the ground */
     inf.car[b].x = x - 32;
     s16 y = HORIZON + ((slope * 3) >> 4) + cam * 8 + ((cam_y - ground) >> 3);
     inf.car[b].shade_y = y - 16;
-    inf.car[b].y = y - 40 - (s16)((high - floor_y) >> 12) - (hang < 0 ? hang >> 4 : 0);
+    inf.car[b].y = y - 40 - (up >> 4) - (s16)((high - floor_y) >> 12) - (hang < 0 ? hang >> 4 : 0);
     inf.car[b].show = 1;
     draw_these |= 1 << b;
 }
