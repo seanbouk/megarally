@@ -5,7 +5,7 @@ A personal collection, picked for how differently they drive. Handling notes are
 ## The nine in the game (Sean's choice, 29 December)
 
 Length and wheelbase have to be right, because the look and the handling need to match. Sizes in metres, from published
-figures (sources below); where they disagreed, the likeliest. Outlines and overhangs are by eye (`CARS` in `tools/art.py`).
+figures (sources below); where they disagreed, the likeliest. Outlines and overhangs are by eye (`art/cars/NAME/car.json`, which the car tool edits).
 
 | Car | Length | Width | Height | Wheelbase | How it should drive |
 |---|---|---|---|---|---|

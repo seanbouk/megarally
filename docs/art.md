@@ -19,9 +19,23 @@ the next build draws the placeholder again. Changing the drawing code does nothi
 | `medals.png` | 64x16 | the grid's gold, silver, bronze and none, 16x16 each; the top 11 rows line up with the text | 12 of its own |
 | `car-colours.png` | 12x9 | the paint: one row per car, one pixel per colour (colours 2-13) | |
 | `car-wheel.png` | 24x24 | every car's wheel, 32 pixels a metre | the first row of `car-colours.png` |
-| `cars/NAME/`: `bonnet`, `boot`, `screen`, `rearwin`, `roof`, `nose`, `tail`, `under`, `left`, `right` | varies | each car's panels, 16 pixels a metre. Sizes come from its outline in `tools/art.py`; if that changes, delete the folder | its row of `car-colours.png`. To repaint a car, change its row *and* its pictures: they're matched by colour |
+| `cars/NAME/`: `bonnet`, `boot`, `screen`, `rearwin`, `roof`, `nose`, `tail`, `under`, `left`, `right` | varies | each car's panels, 16 pixels a metre. Sizes come from its outline in `car.json`; the car tool keeps them in step | its row of `car-colours.png`. To repaint a car, change its row *and* its pictures: they're matched by colour |
 
 Not in `art/` yet: the lettering, the shadow, the tyres seen end on.
+
+
+## The car tool
+`car-tool.bat` opens a page for making cars (`tools/car_tool.py` and `tools/car_tool/index.html`; needs only Windows Python).
+A car is its side outline pulled out to its width: eight folds, each edge a flat panel, and the two sides.
+1. **Photo**: a side-on photo. Set the wheelbase, then put the markers on the wheel centres: that gives the scale, angle and place.
+2. **Shape**: drag the folds over the photo. The pictures follow. The underside and roof stay level.
+3. **Paint**: every panel, a pixel at a time. The other panels can come from a photo too, by their four corners.
+
+A car has twelve colours for all its panels, and "Pick colours" chooses them from a photo, leaving the ones marked kept. The
+preview follows the game's drawing (M3 at eight angles: 96-97% of its outline the same as the emulator's; wheels don't
+steer or spin). Save writes `art/cars/NAME/`, the car's row of `car-colours.png`, and `car-wheel.png` for the first car
+(it's stored in that car's colours), then checks that the cars still build. The old files go to `private/car-tool-backups/`.
+It changes the nine cars; adding a tenth still needs its handling in `sub.c`.
 
 ## The road picture
 It isn't a picture of a road, it's a **catalogue of road widths**. It has four sets of 128 rows: grass

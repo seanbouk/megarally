@@ -67,7 +67,7 @@ work starts at the vblank interrupt (line 224), not at line 208.
   round to where it points, for about 15% of its speed. The roll doesn't turn the car itself
   (it used to, towards the road; Sean found that odd). `my_car` lifts it so its corners roll on the ground. In the air or
   rolling it can be 50m from the road before it's put back, not 24, and after a roll too until it's been near the road.
-- **Each car** has its own size, outline and pictures (`models` in `panels.h`, made from `CARS` in `art.py`) and its own
+- **Each car** has its own size, outline and pictures (`models` in `panels.h`, made from `art/cars/`) and its own
   numbers (`cars` in `sub.c`). LAG, GAS and LIFT are the turbo and what the pedal does to its turning. Changing one of a
   car's own settings while driving changes that car only, until the game is restarted. Its real length, width and axles
   are used for contact, dirt and which wheels are on the grass. Cars too long for their 64 pixels when turned past

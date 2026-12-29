@@ -8,7 +8,7 @@ Placeholder art, standard library only; run by build.sh.
        panels.h     each car's size and where its panels sit, for the sub CPU
        car_sheet.ppm  all the pictures, to look at
 
-Each car (art.py) is a side profile pulled out to the car's width, so every panel but the sides runs the full
+Each car (art/cars/NAME/car.json) is a side profile pulled out to the car's width, so every panel but the sides runs the full
 width. Model units: metres, x right, y up, z forwards. 16 texels a metre (32 for the wheels).
 Colours are 2-13 of the car's palette (the shadow is 15 of palette 3, the VDP's own), because 0 is see-through and the rival shares its palette with
 the timers, which use 1 and 15.
@@ -24,6 +24,9 @@ W = L = 0; P = []; CAR = None      # the car being drawn: see art.py
 DIGIT7 = ['11111', '00001', '00010', '00100', '01000', '01000', '01000']
 
 
+whole = lambda v: math.ceil(v - 1e-6)         # the car tool works out the same sizes
+
+
 def paint(w, h, f):
     """w x h texels plus a one texel margin; f(x, y) in texels from the outline's corner, None = outside."""
     return [[f(x - .5, y - .5) or 0 for x in range(w + 2)] for y in range(h + 2)]
@@ -36,7 +39,7 @@ def across(h, f):                  # a full-width panel, h texels long; f gets m
         if not (-.6 < x < w + .6 and -.6 < y < h + .6):
             return 0
         return f(min(max(x, .01), w - .01) / 16 - W, min(max(y / h, .001), .999), y)
-    return paint(math.ceil(w), math.ceil(h), g)
+    return paint(whole(w), whole(h), g)
 
 
 stripes = lambda x: STR1 if .12 < x < .3 else STR2 if .3 < x < .42 else 0
@@ -99,7 +102,7 @@ def side(right):
         if y < .28:
             return DARK
         return SIDE
-    return paint(math.ceil(2 * L * 16), math.ceil((top - .2) * 16), g)
+    return paint(whole(2 * L * 16), whole((top - CAR.low) * 16), g)
 
 
 def wheel():
@@ -172,7 +175,7 @@ o = ['/* made by tools/gen_car.py. Positions 1/1024 m, directions 1/16384; the l
 for CAR, pal in zip(CARS, PALS):
     P, W, L = CAR.P, CAR.W, CAR.L
     FULL = 2 * W * 16
-    tall = CAR.height - .2
+    tall = CAR.height - CAR.low
     mine = lambda name, img: swap('cars/%s/%s' % (CAR.folder, name), img, pal, new_colours=False, slots=range(2, 14))[0]      # the picture in art/: docs/art.md
     o.append('{   { /* %s */' % CAR.name)
     for name, a, b, img in rows():
@@ -187,7 +190,7 @@ for CAR, pal in zip(CARS, PALS):
         for s, img in ((-1, left), (1, right)):
             if half:
                 img = [[0] + [row[x] or (row[x + 1] if x + 1 < len(row) else 0) for x in range(1, len(row) - 1, 2)] + [0] for row in img]
-            o.append('    { %d, %d, 0, %s },' % (u(s * W), u(.2 + tall / 2 - MID), pic(img, L * 16 if half else 2 * L * 16, tall * 16)))
+            o.append('    { %d, %d, 0, %s },' % (u(s * W), u(CAR.low + tall / 2 - MID), pic(img, L * 16 if half else 2 * L * 16, tall * 16)))
     # the tyres seen end on are a separate panel so the body can move on its springs; the body covers their tops
     o.append('  }, %s,' % pic(across(TYRE_H * 16, lambda x, v, y: TYRE if W - .27 < abs(x) < W - .02 else 0), FULL, TYRE_H * 16))
     o.append('  %s,  /* shadow: the colour that darkens what is behind it */' % pic(across(2 * L * 16, lambda x, v, y: 15), FULL, 2 * L * 16))

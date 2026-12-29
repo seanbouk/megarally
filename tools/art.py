@@ -5,7 +5,7 @@ PNGs can be indexed (16 colours, used as they are) or plain RGB/RGBA (matched to
 new colours where the old ones aren't used). Clear pixels are colour 0. The Mega Drive has 8 levels
 each of red, green and blue, so colours are rounded to those.
 """
-import os, struct, sys, zlib
+import json, os, struct, sys, zlib
 
 ART = os.environ.get('ART', '')          # the art folder; without it, just the placeholders
 rgb = lambda c: tuple(round((c >> s & 7) * 255 / 7) for s in (1, 5, 9))          # Mega Drive colour -> 0-255 each
@@ -72,6 +72,9 @@ def swap(name, img, pal, new_colours=True, slots=range(1, 16)):
         rows, own = read_png(path)
         if (len(rows[0]), len(rows)) != (len(img[0]), len(img)):
             sys.exit('art/%s.png is %dx%d, but it has to be %dx%d' % (name, len(rows[0]), len(rows), len(img[0]), len(img)))
+        same = own and [md3(*c) for c in (own + [(0, 0, 0)] * 16)[:16]][1:] == pal[1:]          # saved in just these colours: keep the numbers
+        if same:
+            return rows, pal
         if own and new_colours:
             pal = ([md3(*c) for c in own] + [0] * 16)[:16]
             img = rows
@@ -105,46 +108,45 @@ md = lambda r, g, b: b << 9 | g << 5 | r << 1
 FIXED = {5: md(1, 2, 3), 6: md(1, 1, 1), 7: md(5, 5, 5), 8: md(7, 1, 1), 10: md(0, 0, 0), 11: md(7, 7, 5)}     # glass, tyre, hub, tail light, shade, lamp
 
 
-# ---- the cars. Sizes in metres: length, width, height and wheelbase from published figures (docs/cars.md); the front
-# overhang and the outline are by eye. Outline, z measured from the tail: tail's top edge; bottom of the rear
-# window (y, z); back and front of the roof (z); bottom of the windscreen (y, z); nose's top edge.
+# ---- the cars: art/cars/cars.json lists them in the grid's order, and each folder's car.json has its shape. Both are
+# written by the car tool (tools/car_tool.py). Metres; z is forwards from the middle of the body, y up from the ground.
 class Car:
-    def __init__(c, name, code, folder, size, front, outline, paint):
-        c.name, c.code, c.folder, c.paint = name, code, folder, paint
-        c.length, c.width, c.height, c.base = size
-        c.L, c.W, h = c.length / 2, c.width / 2, c.height
-        tail, (wy, wz), rear, fore, (sy, sz), nose = outline
-        c.front = c.L - front; c.rear = c.front - c.base              # the axles, from the middle of the body
-        # clockwise from the bottom of the tail: tail, boot, rear window, roof, windscreen, bonnet, nose
-        c.P = [(.2, -c.L), (tail, -c.L), (wy, wz - c.L), (h, rear - c.L), (h, fore - c.L), (sy, sz - c.L), (nose, c.L), (.2, c.L)]
+    def __init__(c, folder):
+        d = json.load(open(os.path.join(CAR_DIR, folder, 'car.json')))
+        c.folder, c.name, c.code = folder, d['name'], d['code']
+        z, y = [p[0] for p in d['points']], [p[1] for p in d['points']]
+        mid = (min(z) + max(z)) / 2
+        c.L, c.W = (max(z) - min(z)) / 2, d['width'] / 2
+        c.low, c.height = min(y), max(y)
+        c.rear, c.front = d['wheels'][0] - mid, d['wheels'][1] - mid
+        # the outline, clockwise from the bottom of the tail: tail, boot, rear window, roof, windscreen, bonnet, nose
+        c.P = [(p[1], p[0] - mid) for p in d['points']]
 
 
-# paint: body, side, dark, pale, two stripes
-CARS = [
-    Car('037', '37', '037', (3.915, 1.85, 1.245, 2.44), .80, (.85, (.88, .55), 1.3, 2.05, (.80, 2.75), .60),
-        [md(7, 7, 7), md(6, 6, 6), md(4, 4, 5), md(7, 7, 6), md(6, 3, 0), md(0, 3, 3)]),
-    Car('S1', 'S1', 's1', (4.24, 1.86, 1.344, 2.204), 1.0, (.92, (.94, .40), 1.05, 1.95, (.90, 2.6), .72),
-        [md(6, 5, 1), md(5, 4, 1), md(4, 2, 0), md(7, 7, 6), md(1, 1, 1), md(6, 1, 0)]),
-    Car('METRO', 'MG', 'metro', (3.657, 1.87, 1.5, 2.391), .66, (.95, (.98, .12), .45, 1.85, (.95, 2.5), .68),
-        [md(2, 3, 7), md(1, 2, 6), md(1, 1, 4), md(6, 6, 7), md(7, 7, 7), md(6, 1, 1)]),
-    Car('R5 TURBO', 'R5', 'renault5', (3.664, 1.752, 1.323, 2.43), .68, (.88, (.90, .12), .52, 1.75, (.86, 2.4), .66),
-        [md(6, 1, 1), md(5, 0, 1), md(3, 0, 1), md(7, 7, 6), md(7, 7, 7), md(7, 5, 1)]),
-    Car('RS2000', 'RS', 'rs2000', (4.14, 1.595, 1.385, 2.405), .82, (.88, (.90, .80), 1.3, 2.25, (.88, 2.8), .64),
-        [md(7, 3, 0), md(6, 2, 0), md(4, 1, 0), md(7, 7, 6), md(1, 1, 1), md(7, 7, 7)]),
-    Car('M3', 'M3', 'm3', (4.345, 1.68, 1.37, 2.565), .78, (.92, (.93, .88), 1.4, 2.4, (.90, 3.0), .72),
-        [md(4, 2, 6), md(3, 1, 5), md(2, 1, 3), md(7, 7, 6), md(7, 7, 7), md(6, 5, 1)]),
-    Car('190E', '19', '190e', (4.43, 1.706, 1.361, 2.665), .80, (.90, (.93, .95), 1.5, 2.55, (.90, 3.15), .72),
-        [md(3, 3, 4), md(2, 2, 3), md(1, 1, 2), md(7, 7, 6), md(6, 1, 1), md(6, 6, 6)]),
-    Car('CELICA', 'GT', 'celica', (4.42, 1.745, 1.305, 2.525), .98, (.92, (.94, .42), 1.35, 2.2, (.84, 3.0), .58),
-        [md(1, 5, 5), md(1, 4, 4), md(0, 2, 3), md(7, 7, 6), md(7, 7, 7), md(6, 3, 0)]),
-    Car('SAAB 99', '99', 'saab99', (4.45, 1.69, 1.435, 2.473), .98, (.86, (.90, .65), 1.45, 2.4, (.92, 2.9), .74),
-        [md(1, 4, 2), md(1, 3, 2), md(0, 2, 1), md(7, 7, 6), md(6, 5, 1), md(7, 7, 7)]),
-]
+CAR_DIR = os.path.join(ART or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'art'), 'cars')
+CARS = [Car(f) for f in json.load(open(os.path.join(CAR_DIR, 'cars.json')))]
+# colours to start from, if car-colours.png is missing: body, side, dark, pale, two stripes
+PAINT = {'037': [0xeee, 0xccc, 0xa88, 0xcee, 0x06c, 0x660],
+         's1': [0x2ac, 0x28a, 0x048, 0xcee, 0x222, 0x02c],
+         'metro': [0xe64, 0xc42, 0x822, 0xecc, 0xeee, 0x22c],
+         'renault5': [0x22c, 0x20a, 0x206, 0xcee, 0xeee, 0x2ae],
+         'rs2000': [0x06e, 0x04c, 0x028, 0xcee, 0x222, 0xeee],
+         'm3': [0xc48, 0xa26, 0x624, 0xcee, 0xeee, 0x2ac],
+         '190e': [0x866, 0x644, 0x422, 0xcee, 0x22c, 0xccc],
+         'celica': [0xaa2, 0x882, 0x640, 0xcee, 0xeee, 0x06c],
+         'saab99': [0x482, 0x462, 0x240, 0xcee, 0x2ac, 0xeee]}
+
+
+def write_colours(path, pals):
+    chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+    raw = b''.join(b'\0' + bytes(v for c in p[2:14] for v in rgb(c)) for p in pals)
+    open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 12, len(pals), 8, 2, 0, 0, 0))
+                           + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
 
 
 def car_palettes():
     pals = []
-    for paint in [c.paint for c in CARS]:
+    for paint in [PAINT.get(c.folder, PAINT['037']) for c in CARS]:
         p = [0] * 16
         for i, c in FIXED.items():
             p[i] = c
@@ -158,8 +160,5 @@ def car_palettes():
         pals = [[0, 0] + [md3(*(own[v] if own else v[:3])) for v in r] + [0, 0] for r in rows]
     elif ART:
         os.makedirs(ART, exist_ok=True)
-        chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
-        raw = b''.join(b'\0' + bytes(v for c in p[2:14] for v in rgb(c)) for p in pals)
-        open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 12, len(pals), 8, 2, 0, 0, 0))
-                                                             + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+        write_colours(path, pals)
     return pals

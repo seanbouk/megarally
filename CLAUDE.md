@@ -25,6 +25,7 @@ hardware.
   `hot.s` (line interrupts), `road.s` (the road loop), `paper.h` (the printed car on the graphics
   chip), `rivals.h`, `save.h` (best times), `shared.h` (the frame passed between the CPUs). `tools/gen_game.py` makes the placeholder
   art and the courses, `tools/gen_car.py` the car's panels.
+- `car-tool.bat` is Sean's tool for car shapes and pictures (`docs/art.md`, "The car tool"). Its files in `art/cars/` are the source.
 - `tools/cost.sh` measures every course headless with the autopilot. Run it after any change to
   the road or tilt code.
 - `harness/` runs 68000 routines on a cycle-exact core (Moira); `kernels/example.s` works.

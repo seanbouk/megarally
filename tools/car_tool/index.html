@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Car tool</title>
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --bg:#1d1f1e; --panel:#272a28; --line:#3b403d; --ink:#ecebe4; --dim:#a3a89f; --go:#e8a13a; --go-ink:#21180a; --field:#171918; --bad:#ff8a70; }
+* { box-sizing:border-box; }
+html,body { height:100%; margin:0; }
+body { background:var(--bg); color:var(--ink); font:14px/1.4 "Segoe UI",system-ui,sans-serif; display:grid; grid-template:auto 1fr auto / 232px minmax(0,1fr) 352px; }
+header { grid-column:1/-1; display:flex; align-items:center; gap:12px; padding:10px 14px; border-bottom:1px solid var(--line); }
+header h1 { font-size:15px; margin:0 6px 0 0; font-weight:600; }
+header .gap { flex:1; }
+aside { padding:14px; overflow:auto; border-right:1px solid var(--line); }
+aside.right { border:0; border-left:1px solid var(--line); }
+main { display:flex; flex-direction:column; min-height:0; min-width:0; }
+footer { grid-column:1/-1; border-top:1px solid var(--line); padding:7px 14px; color:var(--dim); min-height:34px; }
+footer.bad { color:var(--bad); }
+h2 { font-size:13px; font-weight:600; margin:18px 0 8px; }
+h2:first-child { margin-top:0; }
+button,select,input { font:inherit; color:inherit; }
+button { background:var(--panel); border:1px solid var(--line); border-radius:5px; padding:5px 11px; cursor:pointer; }
+button:hover { border-color:var(--dim); }
+button[aria-pressed=true],button[aria-selected=true] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+button.go { background:var(--go); color:var(--go-ink); border-color:var(--go); font-weight:600; }
+button:disabled { opacity:.4; cursor:default; }
+:focus-visible { outline:2px solid var(--go); outline-offset:1px; }
+select,input[type=text],input[type=number] { background:var(--field); border:1px solid var(--line); border-radius:5px; padding:4px 7px; width:100%; }
+input[type=range] { width:100%; accent-color:var(--go); margin:2px 0; }
+label.row { display:grid; grid-template-columns:1fr 92px; align-items:center; gap:8px; margin:6px 0; color:var(--dim); }
+label.tick { display:flex; gap:8px; align-items:center; margin:7px 0; }
+label.tick input { accent-color:var(--go); }
+.panels { display:grid; gap:4px; }
+.panels button { display:flex; justify-content:space-between; align-items:center; text-align:left; height:36px; }
+.panels canvas { image-rendering:pixelated; max-width:80px; max-height:26px; }
+.bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:9px 14px; border-bottom:1px solid var(--line); }
+.bar .sep { width:1px; height:22px; background:var(--line); margin:0 5px; }
+.stage { flex:1; position:relative; min-height:0; background:#101211; }
+.stage canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
+.stage .empty { position:absolute; inset:0; display:grid; place-content:center; text-align:center; gap:10px; color:var(--dim); pointer-events:none; }
+.stage .empty button { pointer-events:auto; justify-self:center; }
+.stage.over { box-shadow:inset 0 0 0 3px var(--go); }
+.note { color:var(--dim); margin:6px 0; }
+.swatches { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
+.swatches button { height:42px; padding:0; position:relative; border-width:2px; }
+.swatches button[aria-pressed=true] { border-color:var(--go); box-shadow:0 0 0 1px var(--go); }
+.swatches .lock { position:absolute; right:2px; bottom:1px; font-size:10px; line-height:1; padding:2px 3px; border-radius:3px; background:#000b; color:#fff; }
+#view { width:320px; height:320px; image-rendering:pixelated; cursor:grab; display:block; border-radius:5px; }
+.real { display:flex; gap:12px; align-items:center; margin-top:8px; color:var(--dim); }
+#real { width:64px; height:64px; image-rendering:pixelated; border-radius:3px; }
+[hidden] { display:none !important; }
+@media (max-width:1100px) { body { grid-template-columns:200px minmax(0,1fr) 300px; } #view { width:270px; height:270px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Car tool</h1>
+  <select id="cars" aria-label="Car" style="width:150px"></select>
+  <button id="undo">Undo</button><button id="redo">Redo</button>
+  <span class="gap"></span>
+  <button id="revert">Back to saved</button>
+  <button id="save" class="go">Save to game</button>
+  <button id="play">Build and play</button>
+</header>
+<aside>
+  <h2>Panels</h2>
+  <div class="panels" id="panels"></div>
+  <h2>Name</h2>
+  <label class="row">On the grid<input type="text" id="name" maxlength="8"></label>
+  <label class="row">Short<input type="text" id="code" maxlength="2"></label>
+  <h2>Size, metres</h2>
+  <label class="row">Wheelbase<input type="number" id="base" step="0.005" min="1.5" max="3.5"></label>
+  <label class="row">Width<input type="number" id="width" step="0.01" min="1.2" max="1.87"></label>
+  <label class="row">Length<input type="number" id="length" step="0.01" min="2.5" max="5"></label>
+  <label class="row">Height<input type="number" id="height" step="0.01" min="0.9" max="2"></label>
+  <p class="note" id="sizenote"></p>
+</aside>
+<main>
+  <div class="bar" id="modes" role="tablist"></div>
+  <div class="bar" id="photobar" hidden><button id="pick">Pick colours from this photo</button><button id="use" class="go">Use this picture</button></div>
+  <div class="bar" id="tools"></div>
+  <div class="stage" id="stage"><canvas id="work"></canvas>
+    <div class="empty" id="empty"><span id="emptytext"></span><button id="choose">Choose a photo</button><span>or drop one here, or paste it</span></div>
+  </div>
+  <input type="file" id="file" accept="image/*" hidden>
+</main>
+<aside class="right">
+  <canvas id="view" width="64" height="64" aria-label="The car as the game draws it. Drag to turn it."></canvas>
+  <div class="real"><canvas id="real" width="64" height="64"></canvas><span>Actual size.<br>Drag the big one to turn it.</span></div>
+  <div style="display:flex;gap:6px;margin-top:10px"><button data-turn="0">Behind</button><button data-turn="35">Sliding</button><button data-turn="90">Side</button><button data-turn="180">Front</button><button id="spin" aria-pressed="false">Spin</button></div>
+  <h2>Colours</h2>
+  <div class="swatches" id="swatches"></div>
+  <div id="mix"></div>
+  <label class="tick"><input type="checkbox" id="locked">Keep this colour when picking from a photo</label>
+  <div id="photo" hidden>
+    <h2>Photo to pixels</h2>
+    <label>Brightness<input type="range" id="bright" min="-100" max="100" value="0"></label>
+    <label>Contrast<input type="range" id="contrast" min="-100" max="100" value="0"></label>
+    <label>Colour<input type="range" id="satur" min="-100" max="100" value="0"></label>
+    <label class="tick"><input type="checkbox" id="crisp">Crisper (one point per pixel, not an average)</label>
+    <div id="sideopts">
+      <label class="tick"><input type="checkbox" id="cut" checked>Trim to the outline</label>
+      <label class="tick"><input type="checkbox" id="arches" checked>Black wheel arches (the game draws the wheels)</label>
+      <label class="tick"><input type="checkbox" id="both" checked>Mirror onto the other side too</label>
+    </div>
+    <p class="note">The preview shows the photo already. Nothing changes until you press Use this picture.</p>
+  </div>
+</aside>
+<footer id="status" role="status">Loading</footer>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), T = 16, MID = .6;
+/* ---------------------------------------------------------------- the car
+   As in car.json: points [z, y] in metres clockwise from the bottom of the tail, wheels [rear, front] z.
+   Pictures are rows of colour numbers, 0 see-through, 2-13 the car's; one texel of margin all round. */
+const ACROSS = { bonnet:[6,5], boot:[2,1], screen:[5,4], rearwin:[3,2], roof:[4,3], nose:[6,7], tail:[1,0], under:[0,7] };      // in the game's drawing order
+const NAMES = { side:'Side', bonnet:'Bonnet', screen:'Windscreen', roof:'Roof', rearwin:'Rear window', boot:'Boot', tail:'Tail', nose:'Nose', under:'Underneath' };
+const ROLES = ['Body','Body, side','Dark','Glass','Tyre','Wheel hub','Tail light','Pale','Shadow','Lamp','Stripe 1','Stripe 2'];
+const FOLDS = ['tail, bottom','tail, top','rear window, bottom','roof, back','roof, front','windscreen, bottom','nose, top','nose, bottom'];
+let S = null, saved = '', wheelPic = null, folder = '';       // S: {car, palette, pics}
+let panel = 'side', right = true, mode = 'paint', colour = 2, tool = 'pencil', brush = 1, mirror = true, grid = true;
+let locks = [false,false,false,true,true,true,true,false,true,true,false,false];
+let photos = {};                                             // for each panel: {img, data, w, h, pts}
+let undo = [], redo = [], preview = null;                    // preview: pictures as they'd be with the photo used
+const clone = o => JSON.parse(JSON.stringify(o));
+const whole = v => Math.ceil(v - 1e-6);
+const css = c => { const f = s => Math.round((c >> s & 7) * 255 / 7); return [f(1), f(5), f(9)]; };
+const paint = i => i ? `rgb(${css(S.palette[i - 2])})` : 'transparent';
+
+function shape(c = S.car) {
+  const z = c.points.map(p => p[0]), y = c.points.map(p => p[1]), a = Math.min(...z), b = Math.max(...z), low = Math.min(...y), high = Math.max(...y);
+  return { mid:(a + b) / 2, L:(b - a) / 2, W:c.width / 2, low, high, P:c.points.map(p => [p[1], p[0] - (a + b) / 2]), rear:c.wheels[0] - (a + b) / 2, front:c.wheels[1] - (a + b) / 2 };
+}
+function outline(name, s = shape()) {                       // the panel's size in texels, without the margin
+  if (name === 'left' || name === 'right') return [2 * s.L * T, (s.high - s.low) * T];
+  if (name === 'under') { const [a, b] = [s.P[0], s.P[7]]; return [2 * s.W * T, 16 * Math.hypot(b[0] - a[0], b[1] - a[1])]; }
+  const [i, j] = ACROSS[name], a = s.P[i], b = s.P[j];
+  return [2 * s.W * T, 16 * Math.hypot(b[0] - a[0], b[1] - a[1])];
+}
+const picSize = (name, s) => outline(name, s).map(v => whole(v) + 2);
+const sideName = () => right ? 'right' : 'left';
+const picName = () => panel === 'side' ? sideName() : panel;
+const blank = (w, h, v = 0) => Array.from({ length:h }, () => new Array(w).fill(v));
+
+/* the shape has changed: make the pictures fit it. The side stays put on the car; the others stretch. */
+function refit(from, before) {
+  const s = shape(), o = shape(before);
+  for (const n in from) {
+    const src = from[n], [w, h] = picSize(n, s);
+    if (n === 'left' || n === 'right') {
+      if (src[0].length === w && src.length === h && Math.abs(s.L - o.L) + Math.abs(s.high - o.high) + Math.abs(s.low - o.low) + Math.abs(s.mid - o.mid) < 1e-6) { S.pics[n] = src.map(r => r.slice()); continue; }
+      const f = n === 'right' ? 1 : -1;
+      S.pics[n] = blank(w, h).map((r, y) => r.map((_, x) => {
+        const z = f * ((x - .5) / T - s.L) + s.mid, m = s.high - (y - .5) / T;
+        const sx = Math.round((f * (z - o.mid) + o.L) * T + .5), sy = Math.round((o.high - m) * T + .5);
+        const cx = Math.min(Math.max(sx, 1), src[0].length - 2), cy = Math.min(Math.max(sy, 1), src.length - 2);
+        const at = src[sy] && src[sy][sx];
+        if (at) return at;
+        if (!inside(s, z - s.mid, m)) return 0;
+        for (let d = 0; d < 80; d++) for (const [a, b] of [[cx, cy + d], [cx + d, cy], [cx - d, cy], [cx, cy - d]]) if (src[b] && src[b][a]) return src[b][a];     // new bodywork: the nearest colour
+        return 3;
+      }));
+      if ($('cut').checked) trim(S.pics[n], n, s);
+    } else S.pics[n] = src.length === h && src[0].length === w ? src.map(r => r.slice()) :
+      blank(w, h).map((r, y) => r.map((_, x) => src[Math.min(src.length - 1, Math.floor((y + .5) * src.length / h))][Math.min(src[0].length - 1, Math.floor((x + .5) * src[0].length / w))]));
+  }
+}
+function inside(s, z, y, e = .55 / 16) {
+  const hit = (z, y) => { let c = false; for (let i = 0; i < 8; i++) { const [y0, z0] = s.P[i], [y1, z1] = s.P[(i + 1) % 8]; if ((y0 <= y) !== (y1 <= y) && z < z0 + (y - y0) * (z1 - z0) / (y1 - y0)) c = !c; } return c; };
+  return hit(z, y) || hit(z + e, y) || hit(z - e, y) || hit(z, y + e) || hit(z, y - e);
+}
+const texelZ = (n, x, s) => (n === 'right' ? 1 : -1) * ((x - .5) / T - s.L);
+function trim(pic, n, s) { pic.forEach((r, y) => r.forEach((v, x) => { if (v && !inside(s, texelZ(n, x, s), s.high - (y - .5) / T)) r[x] = 0; })); }
+function arches(pic, n, s) { pic.forEach((r, y) => r.forEach((v, x) => { const z = texelZ(n, x, s), m = s.high - (y - .5) / T; if (v && Math.min(Math.hypot(z - s.rear, m - .3), Math.hypot(z - s.front, m - .3)) < .4) r[x] = 10; })); }
+
+/* ---------------------------------------------------------------- undo */
+let past = null;
+function begin() { past = { state:clone(S) }; }
+function commit() { if (past && JSON.stringify(past.state) !== JSON.stringify(S)) { undo.push(past.state); if (undo.length > 200) undo.shift(); redo = []; } past = null; refresh(); }
+function change(f) { begin(); f(); commit(); }
+function step(a, b) { if (!a.length || past) return; b.push(clone(S)); S = a.pop(); refresh(); }
+const dirty = () => S && JSON.stringify(S) !== saved;
+function say(t, bad) { $('status').textContent = t; $('status').className = bad ? 'bad' : ''; }
+
+/* ---------------------------------------------------------------- photo to pixels */
+async function addPhoto(blob) {
+  if (!blob || !S) return;
+  let img; try { img = await createImageBitmap(blob); } catch { say("That file isn't a picture this browser can open.", true); return; }
+  const k = Math.min(1, 2400 / Math.max(img.width, img.height)), w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently:true }); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, w, h);
+  const pts = panel === 'side' ? (right ? [[w * .22, h * .7], [w * .78, h * .7]] : [[w * .78, h * .7], [w * .22, h * .7]])
+    : [[w * .25, h * .25], [w * .75, h * .25], [w * .75, h * .75], [w * .25, h * .75]];
+  photos[panel] = { img:c, data:g.getImageData(0, 0, w, h).data, w, h, pts };
+  setMode('photo');
+}
+/* four corners -> the matrix from (0-1, 0-1) to the photo */
+function warp(q) {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q, dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  const d = dx1 * dy2 - dx2 * dy1; if (Math.abs(d) < 1e-6) return null;
+  const g = (dx3 * dy2 - dx2 * dy3) / d, h = (dx1 * dy3 - dx3 * dy1) / d;
+  return (u, v) => { const w = g * u + h * v + 1; return [((x1 - x0 + g * x1) * u + (x3 - x0 + h * x3) * v + x0) / w, ((y1 - y0 + g * y1) * u + (y3 - y0 + h * y3) * v + y0) / w]; };
+}
+/* side: the wheel centres give the scale, angle and place. (z, y) in metres -> photo */
+function wheelMap(ph) {
+  const [[rx, ry], [fx, fy]] = ph.pts, [a, b] = S.car.wheels, k = 1 / (b - a), ux = (fx - rx) * k, uy = (fy - ry) * k, flip = fx < rx ? -1 : 1;
+  return (z, y) => [rx + (z - a) * ux + (y - .33) * uy * flip, ry + (z - a) * uy - (y - .33) * ux * flip];
+}
+function placer(ph, n) {                                    // texel position (from the outline's corner) -> photo
+  const s = shape();
+  if (panel === 'side') { const m = wheelMap(ph), f = n === 'right' ? 1 : -1; return (x, y) => m(f * (x / T - s.L) + s.mid, s.high - y / T); }
+  const [w, h] = outline(n, s), m = warp(ph.pts);
+  return m && ((x, y) => m(x / w, y / h));
+}
+function tone(r, g, b) {
+  const br = +$('bright').value, k = Math.pow(3, $('contrast').value / 100), sat = 1 + $('satur').value / 100, l = .3 * r + .59 * g + .11 * b;
+  return [r, g, b].map(v => Math.min(255, Math.max(0, ((l + (v - l) * sat) - 128) * k + 128 + br)));
+}
+function sample(ph, n) {                                    // the panel's picture in full colour, null where the photo has nothing
+  const at = placer(ph, n), [w, h] = picSize(n); if (!at) return null;
+  const [ox, oy] = at(0, 0), [px, py] = at(1, 0), [qx, qy] = at(0, 1);
+  const k = $('crisp').checked ? 1 : Math.min(12, Math.max(1, Math.ceil(Math.max(Math.hypot(px - ox, py - oy), Math.hypot(qx - ox, qy - oy)))));
+  return blank(w, h).map((r, y) => r.map((_, x) => {
+    let R = 0, G = 0, B = 0, N = 0;
+    for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) {
+      const [a, b] = at(x - 1 + (i + .5) / k, y - 1 + (j + .5) / k), X = Math.floor(a), Y = Math.floor(b);
+      if (X < 0 || Y < 0 || X >= ph.w || Y >= ph.h) continue;
+      const o = (Y * ph.w + X) * 4, d = ph.data; if (d[o + 3] < 128) continue;
+      R += d[o]; G += d[o + 1]; B += d[o + 2]; N++;
+    }
+    return N * 2 >= k * k ? tone(R / N, G / N, B / N) : null;
+  }));
+}
+const apart = (a, b) => { const r = (a[0] + b[0]) / 2, d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; return (2 + r / 256) * d[0] * d[0] + 4 * d[1] * d[1] + (3 - r / 256) * d[2] * d[2]; };
+function nearest(c, pal) { let best = 0, at = 1e12; pal.forEach((p, i) => { const d = apart(c, p); if (d < at) { at = d; best = i; } }); return best; }
+function fromPhoto() {
+  const ph = photos[panel]; if (!ph) return null;
+  const pal = S.palette.map(css), s = shape(), out = {}, first = picName();
+  const make = n => {
+    const rgb = sample(ph, n); if (!rgb) return;
+    const pic = rgb.map(r => r.map(c => c ? nearest(c, pal) + 2 : 0));
+    if (panel === 'side') { if ($('cut').checked) trim(pic, n, s); if ($('arches').checked) arches(pic, n, s); }
+    out[n] = pic;
+  };
+  make(first);
+  if (panel === 'side' && $('both').checked && out[first]) out[right ? 'left' : 'right'] = out[first].map(r => r.slice().reverse());
+  return out;
+}
+function pickColours() {
+  const ph = photos[panel]; if (!ph) return;
+  const n = picName(), rgb = sample(ph, n), s = shape(), px = [];
+  if (!rgb) return;
+  rgb.forEach((r, y) => r.forEach((c, x) => { if (!c) return; if (panel === 'side') { const z = texelZ(n, x, s), m = s.high - (y - .5) / T; if (!inside(s, z, m, 0) || Math.min(Math.hypot(z - s.rear, m - .3), Math.hypot(z - s.front, m - .3)) < .42) return; } px.push(c); }));
+  const free = locks.map((l, i) => l ? -1 : i).filter(i => i >= 0);
+  if (!px.length || !free.length) { say(free.length ? "The photo doesn't cover this panel." : 'Every colour is being kept, so there are none to pick.', true); return; }
+  const fixed = S.palette.filter((_, i) => locks[i]).map(css);
+  /* groups of similar colours. The kept ones hold on to what they're near, so they aren't picked twice */
+  let mid = [px.reduce((a, c) => a.map((v, i) => v + c[i] / px.length), [0, 0, 0])];
+  while (mid.length < free.length) { let far = null, d = 40; for (const c of px) { const e = Math.min(...mid.concat(fixed).map(m => apart(c, m))); if (e > d) { d = e; far = c; } } if (!far) break; mid.push(far.slice()); }
+  let size = [];
+  for (let t = 0; t < 14; t++) {
+    const sum = mid.map(() => [0, 0, 0, 0]);
+    for (const c of px) { const i = nearest(c, mid.concat(fixed)); if (i < mid.length) { sum[i][0] += c[0]; sum[i][1] += c[1]; sum[i][2] += c[2]; sum[i][3]++; } }
+    mid = mid.map((m, i) => sum[i][3] ? sum[i].slice(0, 3).map(v => v / sum[i][3]) : m); size = sum.map(v => v[3]);
+  }
+  const md = c => Math.round(c[2] * 7 / 255) << 9 | Math.round(c[1] * 7 / 255) << 5 | Math.round(c[0] * 7 / 255) << 1;
+  const found = new Map(); mid.forEach((m, i) => { const c = md(m); if (size[i]) found.set(c, (found.get(c) || 0) + size[i]); });
+  const list = [...found].sort((a, b) => b[1] - a[1]).map(v => v[0]);
+  if (!list.length) { say('The colours being kept already cover this photo.'); return; }
+  change(() => {                                             // the commonest is the body; each other goes to the slot most like it
+    const left = free.slice(), put = (slot, c) => { S.palette[slot] = c; left.splice(left.indexOf(slot), 1); };
+    if (left.includes(0)) put(0, list.shift());
+    const was = S.palette.slice();
+    for (const c of list) { if (!left.length) break; put(left.reduce((a, b) => apart(css(was[a]), css(c)) <= apart(css(was[b]), css(c)) ? a : b), c); }
+  });
+  say('Picked ' + found.size + ' colours. Every panel uses the same twelve, so the others may have changed too.');
+}
+
+/* ---------------------------------------------------------------- the car as the game draws it: 64x64, 14.75 pixels a metre, from 16m */
+let yaw = 35, pitch = 0, spinning = false;
+function render(pics) {
+  const s = shape(), out = new Array(4096).fill(0), a = yaw * Math.PI / 180, cam = 3700 * Math.PI / 32768;
+  const span = 2 * (Math.abs(Math.sin(a)) * s.L + Math.abs(Math.cos(a)) * s.W), k = 14.75 * Math.min(1, 4.28 / span);
+  const sy = Math.sin(a), cy = Math.cos(a), st = Math.sin(cam), ct = Math.cos(cam);
+  const gx = [cy, sy * st, -sy * ct], gz = [sy, -cy * st, cy * ct], gy = [0, -ct, -st];
+  const mix = (p, u, q, v) => p.map((_, i) => p[i] * u + q[i] * v), pc = Math.cos(pitch), ps = Math.sin(pitch);
+  const X = gx, Y = mix(gy, pc, gz, -ps), Z = mix(gz, pc, gy, ps), neg = v => v.map(n => -n), pt = (x, y, z) => [0, 1, 2].map(i => X[i] * x + Y[i] * y + Z[i] * z);
+  const f = k * (1 + 0);
+  /* mid: its middle; u, v: metres a texel along and down; w, h: outline in texels */
+  const draw = (pic, mid, u, v, w, h) => {
+    const o = mid.map((m, i) => m - u[i] * w / 2 - v[i] * h / 2);
+    const D = 16, det0 = proj(o, u, v, w / 2, h / 2); if (det0 <= 1e-5) return false;
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      const qx = (x + .5 - 32) / f, qy = (y + .5 - 32) / f;
+      const a1 = u[0] - qx * u[2] / D, b1 = v[0] - qx * v[2] / D, c1 = qx * (1 + o[2] / D) - o[0], a2 = u[1] - qy * u[2] / D, b2 = v[1] - qy * v[2] / D, c2 = qy * (1 + o[2] / D) - o[1];
+      const d = a1 * b2 - a2 * b1; if (Math.abs(d) < 1e-9) continue;
+      const tx = Math.floor((c1 * b2 - c2 * b1) / d + 1), ty = Math.floor((a1 * c2 - a2 * c1) / d + 1);
+      const c = typeof pic === 'function' ? pic(tx - .5, ty - .5) : pic[ty] && pic[ty][tx]; if (c) out[y * 64 + x] = c;
+    }
+    return true;
+  };
+  const proj = (o, u, v, x, y) => { const p = o.map((n, i) => n + u[i] * x + v[i] * y), w = 1 + p[2] / 16, ax = (u[0] * w - p[0] * u[2] / 16), ay = (u[1] * w - p[1] * u[2] / 16), bx = (v[0] * w - p[0] * v[2] / 16), by = (v[1] * w - p[1] * v[2] / 16); return (ax * by - ay * bx) * 256; };
+  const t = v => v.map(n => n / T);
+  const shade = blank(64, 64);                               // the shadow, flat on the ground
+  { const keep = out.slice(); const m = gy.map(n => n * -MID); draw((x, y) => x > 0 && y > 0 && x < 2 * s.W * T && y < 2 * s.L * T ? 1 : 0, m, t(gx), t(neg(gz)), 2 * s.W * T, 2 * s.L * T); out.forEach((c, i) => { if (c) shade[i >> 6][i & 63] = 1; }); keep.forEach((c, i) => out[i] = c); }
+  const back = Z[2] > 0, th = .45 * T, ww = 2 * s.W * T;
+  draw((x, y) => { const m = Math.abs(x / T - s.W); return y > 0 && y < th && m > s.W - .27 && m < s.W - .02 ? 6 : 0; }, pt(0, .225 - MID, back ? -(s.L - .05) : s.L - .05), t(back ? X : neg(X)), t(neg(Y)), ww, th);
+  for (const n in ACROSS) {
+    const [i, j] = ACROSS[n], A = s.P[i], B = s.P[j], d = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1e-6, [w, h] = outline(n, s);
+    draw(pics[n], pt(0, (A[0] + B[0]) / 2 - MID, (A[1] + B[1]) / 2), t(n === 'nose' ? neg(X) : X), t(mix(Y, (B[0] - A[0]) / d, Z, (B[1] - A[1]) / d)), w, h);
+  }
+  for (const n of ['left', 'right']) {
+    const f1 = n === 'right' ? 1 : -1, [w, h] = outline(n, s);
+    if (!draw(pics[n], pt(f1 * s.W, (s.low + s.high) / 2 - MID, 0), t(f1 > 0 ? Z : neg(Z)), t(neg(Y)), w, h)) continue;
+    for (const z of [s.rear, s.front]) draw(wheelPic, pt(f1 * (s.W + .02), .33 - MID, z), (f1 > 0 ? Z : neg(Z)).map(v => v / 32), neg(Y).map(v => v / 32), 22, 22);
+  }
+  return { out, shade };
+}
+function drawView() {
+  if (!S) return;
+  const { out, shade } = render({ ...S.pics, ...preview }), im = new ImageData(64, 64), pal = S.palette.map(css);
+  for (let i = 0; i < 4096; i++) { const c = out[i] ? out[i] === 1 ? [0, 0, 0] : pal[out[i] - 2] : shade[i >> 6][i & 63] ? [36, 73, 18] : [73, 146, 36]; im.data.set([...c, 255], i * 4); }
+  $('view').getContext('2d').putImageData(im, 0, 0); $('real').getContext('2d').putImageData(im, 0, 0);
+}
+{ let from = null; const v = $('view');
+  v.onpointerdown = e => { from = [e.clientX, e.clientY, yaw, pitch]; v.setPointerCapture(e.pointerId); };
+  v.onpointermove = e => { if (from) { yaw = from[2] - (e.clientX - from[0]) * .7; pitch = Math.max(-1.5, Math.min(1.5, from[3] - (e.clientY - from[1]) * .008)); drawView(); } };
+  v.onpointerup = v.onpointercancel = () => from = null; }
+setInterval(() => { if (spinning && !document.hidden) { yaw += 1.6; drawView(); } }, 40);
+
+/* ---------------------------------------------------------------- the big picture */
+const work = $('work'), W = work.getContext('2d');
+let view = { x:0, y:0, k:1 }, hover = null, drag = null;
+function image(pic) {
+  const c = document.createElement('canvas'); c.width = pic[0].length; c.height = pic.length;
+  const g = c.getContext('2d'), im = g.createImageData(c.width, c.height), pal = S.palette.map(css);
+  pic.forEach((r, y) => r.forEach((v, x) => { if (v) im.data.set([...pal[v - 2], 255], (y * c.width + x) * 4); }));
+  g.putImageData(im, 0, 0); return c;
+}
+function fit(w, h, pad = 46) { const k = Math.min((work.clientWidth - pad * 2) / w, (work.clientHeight - pad * 2) / h); view = { k, x:(work.clientWidth - w * k) / 2, y:(work.clientHeight - h * k) / 2 }; }
+/* shape view: metres to screen; the way round matches the side being looked at */
+const ROOM = .45;
+function carFrame() { const s = drag && drag.frame || shape(); return { s, w:2 * s.L + ROOM * 2, h:s.high + ROOM }; }
+const toScreen = (z, y, F) => [view.x + ((right ? 1 : -1) * (z - F.s.mid) + F.s.L + ROOM) * view.k, view.y + (F.s.high + ROOM / 2 - y) * view.k];
+const toCar = (x, y, F) => [(right ? 1 : -1) * ((x - view.x) / view.k - F.s.L - ROOM) + F.s.mid, F.s.high + ROOM / 2 - (y - view.y) / view.k];
+function handle(x, y, label, on) { W.beginPath(); W.arc(x, y, on ? 9 : 7, 0, 7); W.fillStyle = on ? '#ffd28a' : '#e8a13a'; W.fill(); W.lineWidth = 2; W.strokeStyle = '#111'; W.stroke(); W.beginPath(); W.arc(x, y, 1.5, 0, 7); W.fillStyle = '#111'; W.fill(); if (label) tag(x, y - 18, label); }
+function tag(x, y, t) { W.font = '13px "Segoe UI",sans-serif'; const w = W.measureText(t).width; x = Math.min(Math.max(x, w / 2 + 8), work.clientWidth - w / 2 - 8); y = Math.max(y, 14); W.fillStyle = '#000c'; W.fillRect(x - w / 2 - 6, y - 10, w + 12, 20); W.fillStyle = '#fff'; W.textAlign = 'center'; W.textBaseline = 'middle'; W.fillText(t, x, y); }
+function drawWork() {
+  const r = devicePixelRatio || 1, w = work.clientWidth, h = work.clientHeight;
+  if (work.width !== Math.round(w * r) || work.height !== Math.round(h * r)) { work.width = Math.round(w * r); work.height = Math.round(h * r); }
+  W.setTransform(r, 0, 0, r, 0, 0); W.clearRect(0, 0, w, h); if (!S || !w) return;
+  const ph = photos[panel];
+  $('empty').hidden = !(mode === 'photo' && !ph);
+  if (mode === 'photo') {
+    if (!ph) return;
+    fit(ph.w, ph.h); W.imageSmoothingEnabled = true; W.drawImage(ph.img, view.x, view.y, ph.w * view.k, ph.h * view.k);
+    const at = p => [view.x + p[0] * view.k, view.y + p[1] * view.k];
+    W.lineWidth = 2; W.strokeStyle = '#e8a13a';
+    if (panel === 'side') {
+      const m = wheelMap(ph); W.beginPath(); S.car.points.forEach((p, i) => W[i ? 'lineTo' : 'moveTo'](...at(m(...p)))); W.closePath(); W.stroke();
+      ph.pts.forEach((p, i) => { const c = at(p), e = at(m(S.car.wheels[i] + .344, .33)); W.beginPath(); W.arc(...c, Math.hypot(e[0] - c[0], e[1] - c[1]), 0, 7); W.stroke(); });
+      ph.pts.forEach((p, i) => handle(...at(p), i ? 'Front wheel' : 'Back wheel', near(at(p))));
+    } else { W.beginPath(); ph.pts.forEach((p, i) => W[i ? 'lineTo' : 'moveTo'](...at(p))); W.closePath(); W.stroke(); ph.pts.forEach((p, i) => handle(...at(p), ['Top left', 'Top right', 'Bottom right', 'Bottom left'][i], near(at(p)))); }
+  } else if (mode === 'shape') {
+    const F = carFrame(); fit(F.w, F.h, 30); const s = shape(), n = sideName();
+    if (ph) { const m = wheelMap(ph), A = m(0, 0), B = m(1, 0), C = m(0, 1), o = toScreen(0, 0, F), p = toScreen(1, 0, F), q = toScreen(0, 1, F);      // photo -> metres -> screen
+      const a = B[0] - A[0], b = C[0] - A[0], c = B[1] - A[1], d = C[1] - A[1], D = a * d - b * c, e = [p[0] - o[0], p[1] - o[1]], g = [q[0] - o[0], q[1] - o[1]];
+      const xx = (e[0] * d - g[0] * c) / D, xy = (e[1] * d - g[1] * c) / D, yx = (g[0] * a - e[0] * b) / D, yy = (g[1] * a - e[1] * b) / D;
+      W.save(); W.globalAlpha = .75; W.imageSmoothingEnabled = true; W.transform(xx, xy, yx, yy, o[0] - A[0] * xx - A[1] * yx, o[1] - A[0] * xy - A[1] * yy); W.drawImage(ph.img, 0, 0); W.restore(); }
+    else { const [x, y] = toScreen(s.mid + (right ? -s.L : s.L), s.high, F), pic = S.pics[n]; W.imageSmoothingEnabled = false; W.globalAlpha = .55; W.drawImage(image(pic), x - view.k / T, y - view.k / T, pic[0].length * view.k / T, pic.length * view.k / T); W.globalAlpha = 1; }
+    W.strokeStyle = '#ffffff55'; W.lineWidth = 1; W.beginPath(); W.moveTo(0, toScreen(0, 0, F)[1]); W.lineTo(w, toScreen(0, 0, F)[1]); W.stroke();
+    W.strokeStyle = '#fff'; W.lineWidth = 1.5; for (const z of S.car.wheels) { W.beginPath(); W.arc(...toScreen(z, .33, F), .344 * view.k, 0, 7); W.stroke(); }
+    W.strokeStyle = '#e8a13a'; W.lineWidth = 2.5; W.beginPath(); S.car.points.forEach((p, i) => W[i ? 'lineTo' : 'moveTo'](...toScreen(...p, F))); W.closePath(); W.stroke();
+    let shown = -1; S.car.points.forEach((p, i) => { const c = toScreen(...p, F), on = drag ? drag.i === i : near(c); if (on) shown = i; handle(...c, '', on); });
+    if (shown >= 0) { const c = toScreen(...S.car.points[shown], F); tag(c[0], c[1] - 22, FOLDS[shown]); }
+  } else {
+    const pic = (preview && preview[picName()]) || S.pics[picName()], pw = pic[0].length, phh = pic.length; fit(pw, phh);
+    const sq = Math.max(6, view.k / 2);
+    W.save(); W.beginPath(); W.rect(view.x, view.y, pw * view.k, phh * view.k); W.clip(); W.fillStyle = '#2a2d2b'; W.fillRect(view.x, view.y, pw * view.k, phh * view.k); W.fillStyle = '#353937';
+    for (let y = 0; y * sq < phh * view.k; y++) for (let x = y & 1; x * sq < pw * view.k; x += 2) W.fillRect(view.x + x * sq, view.y + y * sq, sq, sq); W.restore();
+    W.imageSmoothingEnabled = false; W.drawImage(image(drag && drag.pic || pic), view.x, view.y, pw * view.k, phh * view.k);
+    if (grid && view.k > 5) { W.strokeStyle = '#0005'; W.lineWidth = 1; W.beginPath(); for (let x = 0; x <= pw; x++) { W.moveTo(view.x + x * view.k, view.y); W.lineTo(view.x + x * view.k, view.y + phh * view.k); } for (let y = 0; y <= phh; y++) { W.moveTo(view.x, view.y + y * view.k); W.lineTo(view.x + pw * view.k, view.y + y * view.k); } W.stroke(); }
+    if (panel === 'side') { const s = shape(); W.strokeStyle = '#ffffffb0'; W.lineWidth = 1.5; for (const z of [s.rear, s.front]) { W.beginPath(); W.arc(view.x + (((right ? 1 : -1) * z + s.L) * T + 1) * view.k, view.y + ((s.high - .33) * T + 1) * view.k, .344 * T * view.k, 0, 7); W.stroke(); } }
+    if (hover) { const [x, y] = texel(hover); W.strokeStyle = '#fff'; W.lineWidth = 2; const o = brush >> 1; for (const X of mirrored(x)) if (x >= 0 && y >= 0 && x < pw && y < phh) W.strokeRect(view.x + (X - o) * view.k, view.y + (y - o) * view.k, brush * view.k, brush * view.k); }
+  }
+}
+const near = p => hover && Math.hypot(p[0] - hover[0], p[1] - hover[1]) < 16;
+const texel = p => [Math.floor((p[0] - view.x) / view.k), Math.floor((p[1] - view.y) / view.k)];
+const mirrored = x => mirror && panel !== 'side' ? [x, S.pics[picName()][0].length - 1 - x] : [x];
+const spot = e => { const b = work.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+
+function dab(pic, x, y, c, b = brush) { const o = b >> 1; for (const X of mirrored(x)) for (let j = 0; j < b; j++) for (let i = 0; i < b; i++) { const r = pic[y - o + j]; if (r && X - o + i >= 0 && X - o + i < r.length) r[X - o + i] = c; } }
+function line(pic, a, b, c) { const n = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]), 1); for (let i = 0; i <= n; i++) dab(pic, Math.round(a[0] + (b[0] - a[0]) * i / n), Math.round(a[1] + (b[1] - a[1]) * i / n), c); }
+function box(pic, a, b, c) { for (let y = Math.min(a[1], b[1]); y <= Math.max(a[1], b[1]); y++) for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) dab(pic, x, y, c, 1); }
+function flood(pic, x, y, c) { const was = pic[y] && pic[y][x]; if (was === undefined || was === c) return; const todo = [[x, y]]; while (todo.length) { const [a, b] = todo.pop(); if (!pic[b] || pic[b][a] !== was) continue; pic[b][a] = c; todo.push([a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]); } }
+
+work.onpointerdown = e => {
+  if (!S || drag) return; hover = spot(e); const ph = photos[panel];
+  if (mode === 'photo' && ph) {
+    const i = closest(ph.pts.map(p => [view.x + p[0] * view.k, view.y + p[1] * view.k])); if (i >= 0) drag = { i };
+  } else if (mode === 'shape') {
+    const F = carFrame(), i = closest(S.car.points.map(p => toScreen(...p, F)));
+    if (i >= 0) { begin(); drag = { i, frame:F.s, pics:clone(S.pics), car:clone(S.car) }; }
+  } else if (mode === 'paint') {
+    const [x, y] = texel(hover), pic = S.pics[picName()], c = tool === 'rub' ? 0 : colour;
+    if (e.button === 2 || tool === 'pick') { const v = pic[y] && pic[y][x]; if (v) { colour = v; if (tool === 'pick') tool = 'pencil'; refresh(); } return; }
+    if (e.button) return;
+    if (tool === 'fill') { change(() => { for (const X of mirrored(x)) flood(pic, X, y, c); }); return; }
+    begin(); drag = { from:[x, y], last:[x, y], c };
+    if (tool === 'line' || tool === 'box') { drag.pic = clone(pic); (tool === 'line' ? line : box)(drag.pic, [x, y], [x, y], c); } else dab(pic, x, y, c);
+  }
+  if (drag) work.setPointerCapture(e.pointerId); drawWork(); if (mode === 'paint') drawView();
+};
+const closest = l => { let best = -1, d = 24; l.forEach((p, i) => { const e = Math.hypot(p[0] - hover[0], p[1] - hover[1]); if (e < d) { d = e; best = i; } }); return best; };
+work.onpointermove = e => {
+  hover = spot(e);
+  if (drag && mode === 'photo') { const ph = photos[panel]; ph.pts[drag.i] = [(hover[0] - view.x) / view.k, (hover[1] - view.y) / view.k]; later(); }
+  else if (drag && mode === 'shape') { movePoint(drag.i, ...toCar(...hover, { s:drag.frame })); later(); }
+  else if (drag && mode === 'paint') {
+    const at = texel(hover), pic = S.pics[picName()];
+    if (drag.pic) { drag.pic = clone(pic); (tool === 'line' ? line : box)(drag.pic, drag.from, at, drag.c); } else { line(pic, drag.last, at, drag.c); drag.last = at; }
+    later();
+  }
+  drawWork();
+};
+let waiting = 0;
+function later() { if (!waiting) waiting = requestAnimationFrame(() => { waiting = 0; if (mode === 'photo') preview = fromPhoto(); if (mode === 'shape' && drag) refit(drag.pics, drag.car); drawWork(); drawView(); }); }
+work.onpointerup = work.onpointercancel = () => {
+  if (!drag) return; const d = drag;
+  if (mode === 'shape') refit(d.pics, d.car);
+  if (d.pic) S.pics[picName()] = d.pic;
+  drag = null; if (past) commit(); else refresh();
+};
+work.onpointerleave = () => { hover = null; drawWork(); };
+work.oncontextmenu = e => e.preventDefault();
+/* keep the points in order, so the drawing order stays right */
+function movePoint(i, z, y) {
+  const p = S.car.points, c = (v, a, b) => Math.min(Math.max(v, a), b), gap = .06; z = Math.round(z * 100) / 100; y = Math.round(y * 100) / 100;
+  if (i === 0 || i === 7) { y = c(y, .1, Math.min(p[1][1], p[6][1]) - .15); p[0][1] = p[7][1] = y; }                // the underside is level
+  else if (i === 1 || i === 6) y = c(y, p[0][1] + .15, p[i === 1 ? 2 : 5][1] + .1);
+  else if (i === 2 || i === 5) y = c(y, p[0][1] + .2, p[3][1] - .1);
+  else y = c(y, Math.max(p[2][1], p[5][1]) + .1, 2);
+  if (i === 3 || i === 4) p[3][1] = p[4][1] = y;                                                                    // and so is the roof
+  if (i < 2) { z = Math.min(z, S.car.wheels[0] - .36, p[2][0] - gap); z = Math.max(z, S.car.wheels[0] - 1.6); }
+  else if (i > 5) { z = Math.max(z, S.car.wheels[1] + .36, p[5][0] + gap); z = Math.min(z, S.car.wheels[1] + 1.6); }
+  else z = c(z, i === 2 ? Math.max(p[0][0], p[1][0]) + gap : p[i - 1][0] + (i === 3 ? 0 : gap), i === 5 ? Math.min(p[6][0], p[7][0]) - gap : p[i + 1][0] - (i === 4 ? 0 : gap));
+  p[i][0] = z; p[i][1] = y;
+}
+
+/* ---------------------------------------------------------------- the controls */
+const button = (t, on, f, extra = '') => { const b = document.createElement('button'); b.textContent = t; if (on !== null) b.setAttribute('aria-pressed', on); b.onclick = f; if (extra) b.title = extra; return b; };
+const sep = () => { const s = document.createElement('span'); s.className = 'sep'; return s; };
+function setMode(m) { mode = m; preview = m === 'photo' ? fromPhoto() : null; refresh(); }
+function setPanel(p) { panel = p; if (mode === 'shape' && p !== 'side') mode = 'paint'; if (mode === 'photo' && !photos[p]) mode = 'paint'; preview = mode === 'photo' ? fromPhoto() : null; if (p !== 'side') { yaw = p === 'nose' || p === 'bonnet' || p === 'screen' ? 200 : p === 'under' ? yaw : 20; pitch = p === 'under' ? 1.2 : 0; } else { yaw = right ? -60 : 60; pitch = 0; } refresh(); }
+function refresh() {
+  if (!S) return;
+  if (mode === 'photo') preview = fromPhoto();
+  $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; $('save').disabled = $('revert').disabled = !dirty();
+  document.title = (dirty() ? '• ' : '') + S.car.name + ' - Car tool';
+  const m = $('modes'); m.replaceChildren(); const tab = (k, t) => { const b = button(t, null, () => setMode(k)); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', mode === k); return b; };
+  m.append(tab('photo', '1. Photo')); if (panel === 'side') m.append(tab('shape', '2. Shape')); m.append(tab('paint', panel === 'side' ? '3. Paint' : '2. Paint'));
+  if (panel === 'side') m.append(sep(), button('Right side', right, () => { right = true; setPanel('side'); }), button('Left side', !right, () => { right = false; setPanel('side'); }));
+  const t = $('tools'); t.replaceChildren();
+  if (mode === 'photo') { if (photos[panel]) t.append(button('Different photo', null, () => $('file').click()), Object.assign(document.createElement('span'), { className:'note', textContent:panel === 'side' ? 'Put the two markers on the middles of the wheels. Set the wheelbase first: it sets the scale.' : 'Put the four corners on this panel in the photo.' })); else t.append(Object.assign(document.createElement('span'), { className:'note', textContent:'No photo yet.' })); }
+  if (mode === 'shape') t.append(Object.assign(document.createElement('span'), { className:'note', textContent:'Drag the folds. The car is this outline pulled out to its width, and each edge becomes a panel. There are always eight.' }));
+  if (mode === 'paint') {
+    for (const [k, n, h] of [['pencil', 'Pencil', 'P'], ['line', 'Line', 'L'], ['box', 'Box', 'B'], ['fill', 'Fill', 'F'], ['rub', 'Rub out', 'E'], ['pick', 'Pick', 'I, or right-click']]) t.append(button(n, tool === k, () => { tool = k; refresh(); }, h));
+    t.append(sep()); for (const b of [1, 2, 3]) t.append(button(b + 'px', brush === b, () => { brush = b; refresh(); }));
+    t.append(sep()); if (panel !== 'side') t.append(button('Mirror', mirror, () => { mirror = !mirror; refresh(); }, 'M'));
+    t.append(button('Grid', grid, () => { grid = !grid; refresh(); }, 'G'));
+    if (panel === 'side') t.append(button('Copy to the ' + (right ? 'left' : 'right'), null, () => change(() => { S.pics[right ? 'left' : 'right'] = S.pics[sideName()].map(r => r.slice().reverse()); }), 'Mirrored, so any writing comes out backwards'), button('Black arches', null, () => change(() => arches(S.pics[sideName()], sideName(), shape()))));
+  }
+  const l = $('panels'); l.replaceChildren();
+  for (const k in NAMES) { const b = button(NAMES[k], panel === k, () => setPanel(k)); const c = image({ ...S.pics, ...preview }[k === 'side' ? sideName() : k]), z = Math.min(80 / c.width, 26 / c.height); c.style.width = c.width * z + 'px'; b.append(c); l.append(b); }
+  const s = shape(); const put = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
+  put('name', S.car.name); put('code', S.car.code); put('base', +(S.car.wheels[1] - S.car.wheels[0]).toFixed(3)); put('width', S.car.width); put('length', +(2 * s.L).toFixed(3)); put('height', +s.high.toFixed(3));
+  $('sizenote').textContent = Math.hypot(2 * s.L, 2 * s.W) > 4.28 ? 'Longer cars are drawn up to a tenth smaller when nearly side on, to fit 64 pixels.' : '';
+  const w = $('swatches'); w.replaceChildren();
+  S.palette.forEach((c, i) => { const b = button('', colour === i + 2, () => { colour = i + 2; if (tool === 'rub') tool = 'pencil'; refresh(); }, ROLES[i]); b.style.background = `rgb(${css(c)})`; b.setAttribute('aria-label', ROLES[i]); if (locks[i]) b.append(Object.assign(document.createElement('span'), { className:'lock', textContent:'kept' })); w.append(b); });
+  const mix = $('mix'), now = S.palette[colour - 2];
+  if (!mix.contains(document.activeElement) || mix.dataset.for !== '' + colour) {
+    mix.dataset.for = colour; mix.replaceChildren(Object.assign(document.createElement('p'), { className:'note', textContent:ROLES[colour - 2] }));
+    [['Red', 1], ['Green', 5], ['Blue', 9]].forEach(([n, sh]) => { const e = document.createElement('label'), r = document.createElement('input'); r.type = 'range'; r.min = 0; r.max = 7; r.value = now >> sh & 7; e.append(n, r); r.oninput = () => { if (!past) begin(); S.palette[colour - 2] = S.palette[colour - 2] & ~(7 << sh) | r.value << sh; later2(); }; r.onchange = () => { r.blur(); commit(); }; mix.append(e); });
+  }
+  $('locked').checked = locks[colour - 2];
+  $('photo').hidden = $('photobar').hidden = !(mode === 'photo' && photos[panel]); $('sideopts').hidden = panel !== 'side';
+  $('emptytext').textContent = panel === 'side' ? 'A photo of the car from the side, as square on as you can find.' : `A photo that shows the ${NAMES[panel].toLowerCase()}. It can be at an angle.`;
+  drawWork(); drawView();
+}
+function later2() { if (mode === 'photo') preview = fromPhoto(); $('swatches').children[colour - 2].style.background = paint(colour); drawWork(); drawView(); }
+
+function number(id, f) { $(id).onchange = () => { const e = $(id), v = +e.value; if (!isFinite(v) || !e.value || v < +e.min || v > +e.max) { e.blur(); e.value = ''; refresh(); say(`That has to be from ${e.min} to ${e.max}.`, true); return; } e.blur(); const pics = clone(S.pics), car = clone(S.car); change(() => { f(v); const r = v => Math.round(v * 1e4) / 1e4; S.car.wheels = S.car.wheels.map(r); S.car.points = S.car.points.map(p => p.map(r)); refit(pics, car); }); }; }
+number('width', v => S.car.width = v);
+number('base', v => { const c = S.car, d = (v - (c.wheels[1] - c.wheels[0])) / 2, m = (c.wheels[0] + c.wheels[1]) / 2; c.wheels = [c.wheels[0] - d, c.wheels[1] + d]; c.points.forEach(p => p[0] += p[0] < m ? -d : d); });
+number('length', v => { const s = shape(), k = v / (2 * s.L); S.car.points.forEach(p => p[0] = s.mid + (p[0] - s.mid) * k); [0, 1, 6, 7].forEach(i => movePoint(i, S.car.points[i][0], S.car.points[i][1])); });
+number('height', v => movePoint(3, S.car.points[3][0], v));
+for (const [id, n] of [['name', 8], ['code', 2]]) $(id).onchange = () => { const v = $(id).value.toUpperCase().replace(/[^A-Z0-9 .\-\/]/g, '').slice(0, n).trim(); $(id).blur(); if (v) change(() => S.car[id] = v); else refresh(); };
+$('locked').onchange = () => { locks[colour - 2] = $('locked').checked; refresh(); };
+for (const id of ['bright', 'contrast', 'satur']) $(id).oninput = () => later();
+for (const id of ['crisp', 'cut', 'arches', 'both']) $(id).onchange = refresh;
+$('pick').onclick = pickColours;
+$('use').onclick = () => { const p = fromPhoto(); if (!p || !Object.keys(p).length) { say("The corners cross over, so there's nothing to use.", true); return; } change(() => Object.assign(S.pics, p)); setMode('paint'); say('Done. Undo brings the old picture back.'); };
+$('choose').onclick = () => $('file').click();
+$('file').onchange = () => { addPhoto($('file').files[0]); $('file').value = ''; };
+$('undo').onclick = () => step(undo, redo); $('redo').onclick = () => step(redo, undo);
+document.querySelectorAll('[data-turn]').forEach(b => b.onclick = () => { yaw = +b.dataset.turn; pitch = 0; drawView(); });
+$('spin').onclick = () => { spinning = !spinning; $('spin').setAttribute('aria-pressed', spinning); };
+addEventListener('dragover', e => { e.preventDefault(); $('stage').classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('stage').classList.remove('over'); });
+addEventListener('drop', e => { e.preventDefault(); $('stage').classList.remove('over'); addPhoto(e.dataTransfer.files[0]); });
+addEventListener('paste', e => { const i = [...e.clipboardData.items].find(i => i.type.startsWith('image/')); if (i) addPhoto(i.getAsFile()); });
+addEventListener('keydown', e => {
+  if (/^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'checkbox' && e.target.type !== 'range') return;
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey || e.metaKey) { if (k === 'z') { e.preventDefault(); e.shiftKey ? step(redo, undo) : step(undo, redo); } if (k === 'y') { e.preventDefault(); step(redo, undo); } if (k === 's') { e.preventDefault(); if (dirty()) save(); } return; }
+  if (mode !== 'paint' || e.altKey) return;
+  const t = { p:'pencil', l:'line', b:'box', f:'fill', e:'rub', i:'pick' }[k]; if (t) { tool = t; refresh(); }
+  if (k === 'm') { mirror = !mirror; refresh(); } if (k === 'g') { grid = !grid; refresh(); }
+});
+addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); });
+new ResizeObserver(drawWork).observe($('stage'));
+
+/* ---------------------------------------------------------------- loading and saving */
+async function ask(path, body) {
+  let r, d; try { r = await fetch(path, body === undefined ? {} : { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(body) }); d = await r.json(); }
+  catch { throw new Error("The car tool's window has been closed. Open car-tool.bat again, then save: your work is still here."); }
+  if (d.error) throw new Error(d.error); return d;
+}
+async function open(f) {
+  try {
+    const d = await ask('/api/car/' + f); folder = f; wheelPic = d.wheel; S = { car:d.car, palette:d.palette, pics:d.pics }; saved = JSON.stringify(S);
+    undo = []; redo = []; photos = {}; preview = null; $('cars').value = f; if (mode === 'photo') mode = 'paint'; refresh(); say('Opened ' + d.car.name + '.');
+  } catch (e) { say(e.message, true); $('cars').value = folder; }
+}
+async function save() {
+  const now = JSON.stringify(S); $('save').disabled = true; say('Saving');
+  try { const d = await ask('/api/car/' + folder, S); saved = now; [...$('cars').options].find(o => o.value === folder).textContent = S.car.name; refresh(); say('Saved. Picture memory: ' + d.ok.replace(/^.*pictures, /, '').replace(/, maps.*/, '') + '.'); return true; }
+  catch (e) { refresh(); say('Not saved: ' + e.message, true); return false; }
+}
+$('save').onclick = save;
+$('play').onclick = async () => { if (dirty() && !await save()) return; try { say((await ask('/api/play', {})).ok); } catch (e) { say(e.message, true); } };
+$('revert').onclick = () => { if (dirty()) { change(() => { S = JSON.parse(saved); }); say('Back to the last save. Undo brings your changes back.'); } };
+$('cars').onchange = () => { const f = $('cars').value; if (dirty() && !confirm(S.car.name + " has changes you haven't saved. Leave it anyway?")) { $('cars').value = folder; return; } open(f); };
+(async () => { try { const l = await ask('/api/cars'); $('cars').replaceChildren(...l.map(c => new Option(c.name, c.folder))); await open(l[0].folder); } catch (e) { say(e.message, true); } })();
+</script>
+</body>
+</html>
