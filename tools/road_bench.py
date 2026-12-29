@@ -13,7 +13,7 @@ REF = os.path.expanduser('~/megarally-road.ref')
 sym = {l.split()[2]: int(l.split()[0], 16) for l in open(W + 'sub.sym')}
 ARG = 0x7FFF0
 def run(c):
-    calls = ['0 @%x=0000%04x !start' % (ARG, c << 4 | c % 3), '0 @%x=0001 !step' % (sym['val'] + 10)]
+    calls = ['0 @%x=0000%04x !start' % (ARG, c << 4 | c % 3), '0 @%x=0001 !step' % (sym['val'] + 26)]     # AUTO, the 14th setting
     n = 0
     for i in range(100):
         # look about a bit too, off the racing line

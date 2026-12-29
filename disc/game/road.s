@@ -32,6 +32,9 @@
         .equ    NY, 68
         .equ    NW, 70
         .equ    TOP, 72
+        .equ    SINTAB, 74
+        .equ    OUTSIDE, 4000           | 250 pixels from the middle
+        .equ    WIDEST, 2               | no more than 4 times as wide as square on: a bend doesn't stay sideways for long
 
         .text
 | void road_loop(Road *r)
@@ -101,11 +104,91 @@ piece:
 5:      lsr.w   #6,%d4
         add.w   %d4,%d4
         move.l  SECTAB(%a6),%a3
+        cmp.w   #256,%d4                | well turned (45 degrees), and 16m off or more? then do it properly
+        bls.s   by_angle
+        cmp.w   #2048,%d2
+        blt.s   by_angle
+        tst.w   PZ(%a6)
+        beq.s   by_angle
+        move.w  (%a4),%d6
+        cmp.w   -2(%a4),%d6
+        bne.s   by_slope
+by_angle:                               | 1/cos: right on level ground
         mulu.w  (%a3,%d4.w),%d1
         cmp.l   #491536383,%d1
         bhi     very_wide
         lsl.l   #2,%d1
         swap    %d1                     | d1: half width, 1/16 pixel
+        bra     6f
+
+        | How much of the road one line of the screen cuts across depends on which way the road runs on the
+        | screen, and so on hills too: going sideways and climbing, it's far less than 1/cos.
+        |   half width * cos + (how far down the screen its near edge is) * across / up, since the last piece
+by_slope:
+        mulu.w  (%a3),%d1
+        lsl.l   #2,%d1
+        swap    %d1                     | half width, square on
+        move.w  %d0,%d6
+        bpl.s   1f
+        neg.w   %d6
+1:      cmp.w   #OUTSIDE,%d6            | well off the screen: near enough
+        bgt     twice
+        move.w  %d0,%d6
+        sub.w   PX(%a6),%d6             | across
+        bvs     widest
+        move.w  PY(%a6),%d7
+        sub.w   %d3,%d7                 | up
+        ble     widest
+        move.l  SINTAB(%a6),%a3
+        move.w  10(%a5),%d4
+        sub.w   YAW(%a6),%d4
+        lsr.w   #6,%d4
+        add.w   %d4,%d4
+        move.w  %d3,%d5
+        sub.w   HOR(%a6),%d5
+        muls.w  %d1,%d5
+        asr.l   #8,%d5
+        muls.w  (%a3,%d4.w),%d5
+        lsl.l   #2,%d5
+        swap    %d5                     | the near edge, 1/256 pixel
+        muls.w  %d6,%d5
+        asr.l   #4,%d5
+        add.w   #512,%d4
+        and.w   #2047,%d4
+        move.w  (%a3,%d4.w),%d4
+        bpl.s   1f
+        neg.w   %d4
+1:      mulu.w  %d1,%d4
+        lsl.l   #2,%d4
+        swap    %d4                     | half width * cos
+        lsl.w   #WIDEST,%d1
+        tst.l   %d5
+        bmi.s   2f
+        divu.w  %d7,%d5
+        bvs     6f
+        add.w   %d4,%d5
+        bcs     6f
+        bra.s   4f
+2:      neg.l   %d5                     | above us: we see its other side
+        divu.w  %d7,%d5
+        bvs     6f
+        sub.w   %d4,%d5
+        bcc.s   4f
+        neg.w   %d5
+4:      move.w  %d5,%d4                 | the way since the last piece is half a piece out of date, which on a bend
+        lsr.w   #2,%d4                  | makes it too thin
+        add.w   %d4,%d5
+        bcs     6f
+        cmp.w   %d1,%d5
+        bcc     6f
+        moveq   #48,%d1                 | no thinner than the plane can show
+        cmp.w   %d1,%d5
+        bls     6f
+        move.w  %d5,%d1
+        bra     6f
+twice:  add.w   %d1,%d1
+        bra     6f
+widest: lsl.w   #WIDEST,%d1
 6:      move.w  #500,%d4
         cmp.w   #8000,%d3
         bgt.s   7f
@@ -268,7 +351,7 @@ slopes: move.w  %d5,%d7
         move.l  %d4,%d1                 | d1: half width, 16.16
         move.w  TURN(%a6),%a3
         cmp.w   #512,%d5
-        bcs.s   narrow
+        bcs.s   thin
 wide:   move.l  %d0,%d4
         move.w  %a3,%d4
         swap    %d4
@@ -284,6 +367,7 @@ wide:   move.l  %d0,%d4
         add.l   %d3,%d1
         dbra    %d7,wide
         bra     filled
+thin:   addq.w  #2,%d6                  | row = half width + 2 up here: see row_width in gen_game.py
 narrow: move.l  %d0,%d4
         move.w  %a3,%d4
         swap    %d4
@@ -300,10 +384,10 @@ filled: cmp.w   #32,Y(%a6)
         ble   done
 next:   move.w  I(%a6),%d0
         moveq   #1,%d1                  | far off, fewer pieces will do
-        cmp.w   #20,%d0
+        cmp.w   #12,%d0
         ble.s   1f
         moveq   #2,%d1
-        cmp.w   #36,%d0
+        cmp.w   #28,%d0
         ble.s   1f
         moveq   #4,%d1
 1:      add.w   %d1,%d0
@@ -313,6 +397,10 @@ next:   move.w  I(%a6),%d0
         move.l  %a5,%d2                 | the set: roadside, then every other piece dark
         sub.l   SEG0(%a6),%d2
         and.w   #16,%d2
+        cmp.w   #1,%d1
+        beq.s   1f
+        moveq   #0,%d2                  | skipping pieces, they'd all be the same shade and flash: keep to light
+1:
         lsl.w   #3,%d2
         move.w  SIDE(%a6),%d3
         bne.s   2f

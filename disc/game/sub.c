@@ -381,6 +381,7 @@ typedef struct {
     s16 cx, cz, sy, cy, hor, eye; u16 yaw; s16 turn, bottom, y; u16 set, i;
     s16 pz, px, py, pw, pfit; u16 side;
     s16 nz, nx, ny, nw, top;
+    const s16 *sines;
 } Road;
 static Road rd;
 void road_loop(Road *r);
@@ -431,7 +432,7 @@ static __attribute__((noinline)) void road(void) {
     s16 k = seg - 5;
     if (k < 0) k += co->n;
     rd.seg = &co->seg[k]; rd.hgt = &height[k]; rd.seg0 = co->seg; rd.end = &co->seg[co->n]; rd.len = (u32)co->n * sizeof(Seg);
-    rd.sectab = wide; rd.rowtab = rowtab;
+    rd.sectab = wide; rd.rowtab = rowtab; rd.sines = sintab;
     rd.cx = cam_x; rd.cz = cam_z; rd.sy = view_s; rd.cy = view_c; rd.hor = hor; rd.eye = eye; rd.yaw = yaw;
     rd.turn = -(s16)(mulu(yaw, 1536) >> 16);                     /* the backdrop slides with the view */
     rd.bottom = rd.y = bank_now && tilt_set() ? 256 : VIEW_END;
@@ -504,7 +505,7 @@ void cars_when_ready(void) {
 
 /* Share out the time that's left, going by how long things took last frame. Cars' pictures are drawn
    in two parts, over two frames when it's tight; until one is finished the car moves with its old one. */
-#define BUDGET 576             /* 1/651 of a frame */
+#define BUDGET 560             /* 1/651 of a frame */
 #define SHADE_TICKS 23
 #define TILT_TICKS 180         /* the tilt tables and the longer road, which start suddenly */
 static void afford(const Info *f) {

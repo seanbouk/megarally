@@ -23,6 +23,10 @@ work starts at the vblank interrupt (line 224), not at line 208.
   row is a road of one width (`row_width` in `gen_game.py`, `rowtab` in the sub CPU). Row 127 is
   all road; rows 0-3 of set 0 are see-through. The sky uses 2 and 3; 0 and 1 are spare, because on a tilted road the
   leftmost column can get the next lines' scroll early. `docs/art.md` explains the picture.
+- **The road's width on a line** is 1/cos of its angle to us only on level ground. Where it's well turned, 16m or
+  more off and not level, `by_slope` in `road.s` works it out from which way the road runs on the screen. Pieces
+  are 4m, then 8m from about 28m past the car and 16m from about 90m; those are always the light shade, or the
+  whole distance would flash between light and dark.
 - `road` walks the course in 4m pieces from 5 behind the car, projects each, and fills the lines
   between with straight steps in centre and width. Piece number parity picks light or dark.
 - `fill_lines` does ordinary lines fast. `odd_line` handles lines too wide or too far over.
@@ -101,6 +105,8 @@ Palettes: 0 road, 1 backdrop, 2 car, 3 text.
 - `retro_run.py` also runs under Windows Python with RetroArch's own core
   (`C:/RetroArch-Win64/cores/genesis_plus_gx_libretro.dll`), to check exactly what Sean sees.
 - `cost.sh` runs the courses side by side; `CARS=2` adds the rival and `WIDE=12` widens the road (from Windows set `WSLENV=CARS:WIDE`).
+- `tools/road_truth.py` compares the road with true perspective from the same cameras and saves the worst
+  frames as pictures. Use it for anything that looks odd in the distance: it shows what should be there.
 - `tools/road_bench.py` times the road on the 68000 harness and checks its output against a saved
   reference. Save one before changing `road.s`.
 - `tools/car_bench.py` times the car's set-up by routine on the harness, and can check its jobs against

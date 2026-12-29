@@ -330,7 +330,7 @@ In a tilted corner with a rival, each car's picture changes about 12 to 25 times
 
 | | ms |
 |---|---|
-| Road, one view | 7.2 (up to 9 on hills) |
+| Road, one view | 6.2-7 (up to 9 on MIX) |
 | Handling, one car, with left and right wheels on their own ground and the dirt they throw up | 1.5 (it was 1.1 without) |
 | One printed car, every frame | 6.1 (half that at 25fps) |
 | Tilt | 4 more for its tables, 0.5 more road; main CPU goes from 36% to 60% |
@@ -340,8 +340,10 @@ In a tilted corner with a rival, each car's picture changes about 12 to 25 times
 (The brown dashes down the left of tilted views are fixed: `CLEAR` in `gen_game.py`.)
 
 ## Step 3 results so far (measured 28 December, Genesis Plus GX, PAL)
-- **Dropped frames in about 1,500, autopilot:** one car 0 on every course but MIX (3). With a rival 4, 4, 0, 4
-  and 28 (MIX). Two players 0. Average sub CPU 15-16.5ms of 20 with one car, 17 with a rival.
+- **Dropped frames in about 1,500, autopilot:** one car 0 on every course. With a rival 2, 1, 0, 1
+  and 4 (MIX). Average sub CPU 14.5-15.8ms of 20 with one car, 15.8-16.8 with a rival (29 December).
+- **Smeared road under the horizon** (Sean's video, 29 December): a road going sideways up or down a hill was
+  drawn far too wide. Fixed and checked against true perspective with `tools/road_truth.py`.
 - **Dirt from the wheels** says how loose the grip is: more when sliding, spinning up, braking, on the
   handbrake, landing or on grass. Eight bits a player, 16x16, four frames, thrown from each wheel in turn and
   left where they fell, so the trail shows where the car is really going. Copying nothing each frame, it costs
