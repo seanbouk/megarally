@@ -175,7 +175,7 @@ BACK_BASE = ROAD_BASE + len(road.data)
 back = Tiles(BACK_BASE)
 back_map = plane(back_img, back, 0x2000)      # low priority, palette 1
 CAR_TILE = BACK_BASE + len(back.data)
-total = CAR_TILE + 128 + 8 + 1 + 64 + 48     # two cars, 8 black mask tiles, one clear one, two shadows, 12 bits of dirt
+total = CAR_TILE + 128 + 8 + 1 + 64 + 48 + 16     # two cars, 8 black mask tiles, one clear one, two shadows, 12 bits of dirt, 4 medals
 print('tiles: road %d, backdrop %d, total with cars %d of 1344' % (len(road.data), len(back.data), total))
 assert total <= 1344, 'too many different 8x8 tiles in the road and backdrop: %d over' % (total - 1344)
 
@@ -209,9 +209,36 @@ sheet = [sum(([to[v] for v in puff(k, f)[y]] for f in range(4)), []) for k in ra
 sheet, _ = swap('dirt', sheet, road_pal, new_colours=False)
 puffs = b''.join(puff_tiles([row[f * 16:f * 16 + 16] for row in sheet[k * 16:k * 16 + 16]]) for k in range(3) for f in range(4))
 
+# ---------------------------------------------------------------- medals for the grid: gold, silver, bronze, none. 16x16 each
+medal_cols = [0, 0, md(7, 6, 2), md(6, 4, 0), md(3, 2, 0), md(7, 7, 7), md(5, 5, 6), md(2, 2, 3), md(6, 4, 2), md(5, 2, 1), md(2, 1, 0), md(2, 2, 2)]
+DIGITS = ('010110010010111', '110001010100111', '110001010001110')
+
+
+def medal(k, x, y):              # the disc is level with a line of text, so it's at the top
+    r = math.hypot(x - 5, y - 5)
+    if k == 3:
+        return 11 if r < 1.5 else 0
+    if r > 5.4:
+        return 0
+    lite = 2 + k * 3
+    if 4 <= x < 7 and 3 <= y < 8 and DIGITS[k][(y - 3) * 3 + x - 4] == '1':
+        return lite + 2
+    return lite + 1 if r > 4.4 and x + y > 9 or r > 3.4 and x + y > 13 else lite
+
+
+medals, medal_pal = swap('medals', [[medal(x >> 4, x & 15, y) for x in range(64)] for y in range(16)], medal_cols, slots=range(2, 14))
+used = sorted({v for r in medals for v in r} - {0})
+if len(used) > 12:
+    sys.exit('art/medals.png has %d colours; the most is 12' % len(used))
+to = {v: i + 2 for i, v in enumerate(used)}
+to[0] = 1                        # clear is the text's black
+medals = [[to[v] for v in r] for r in medals]
+medal_pal = [medal_pal[v] for v in used] + [0] * (12 - len(used))
+medal_tiles = b''.join(puff_tiles([r[k * 16:k * 16 + 16] for r in medals]) for k in range(4))
+
 # ---------------------------------------------------------------- art.bin: offsets table then blobs
 blobs = [font, road.pack(), road_map, back.pack(), back_map,
-         struct.pack('>16H', *road_pal), struct.pack('>16H', *back_pal), car_pals, struct.pack('>16H', *hud_pal), puffs]
+         struct.pack('>16H', *road_pal), struct.pack('>16H', *back_pal), car_pals, struct.pack('>16H', *hud_pal), puffs, medal_tiles, struct.pack('>12H', *medal_pal)]
 head, body, off = [], b'', len(blobs) * 8
 for b in blobs:
     b += b'\0' * (-len(b) % 4)

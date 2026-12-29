@@ -36,9 +36,10 @@ typedef struct {
     u16 race, laptime, last, best;     /* in 50ths of a second; 0 = none yet */
     u16 finished;
     u16 place, look;          /* 1-8, or 0 with no rivals; which of the other two liveries the rival in sight has */
+    u16 record;               /* finished, with the best time yet */
     u16 tun, tunval[T_COUNT];
     u16 ticks_sim, ticks_road, ticks_tilt, ticks_cars;   /* sub CPU stopwatch, 30.72us each */
-    u16 ticks_chip, ticks_wait, jobs, pad[1 + (T_COUNT & 1)];        /* chip: first job to last; wait: time we stood waiting for it */
+    u16 ticks_chip, ticks_wait, jobs, pad[2 - (T_COUNT & 1)];        /* chip: first job to last; wait: time we stood waiting for it */
 } Info;                       /* a whole number of longs */
 
 typedef struct {
@@ -48,11 +49,29 @@ typedef struct {
     s16 vst[TILT_N * 20];
 } Frame;
 
+/* the best results so far, as saved: see save.h. Change SAVE_VERSION if the courses change enough that old
+   times mean nothing, or if this does: saved times start again */
+#define SAVE_CARS 8
+#define SAVE_COURSES 10
+#define SAVE_MAGIC 0x4D52
+#define SAVE_VERSION 1
+typedef struct { u16 race, lap; u16 medal; } Best;               /* in 50ths of a second, 0 = none; medal: 1 gold, 2 silver, 3 bronze */
+typedef struct {
+    u16 magic, version, sum, state;                              /* state: only for telling the main CPU */
+#define SAVE_OK 0
+#define SAVE_NONE 1            /* there's no backup RAM */
+#define SAVE_UNREADY 2         /* not formatted, or not in the usual way */
+#define SAVE_FULL 3            /* no room, or it couldn't be written */
+    Best best[SAVE_CARS][SAVE_COURSES];
+    u16 spare[12];
+} Saved;                       /* a whole number of 64-byte blocks */
+
 /* main -> sub, in the command registers. Word 4 counts up when the others are ready: the sub CPU
    starts on the next frame then, before the main CPU has finished with Word RAM. */
 #define CMD_START 0x8000      /* word 0: start a race: | course << 4 | car */
 #define CMD_SPLIT 0x4000      /* with CMD_START: two players */
 #define CMD_SHOW  0x2000      /* with CMD_START: no race, just the car to look at */
+#define CMD_BESTS 0x1000      /* no race: put the best results (Saved) at the start of Word RAM */
 /* word 1: pad held, word 2: pad newly pressed, word 3: vblanks since the last frame */
 enum { P_UP = 1, P_DOWN = 2, P_LEFT = 4, P_RIGHT = 8, P_B = 16, P_C = 32, P_A = 64, P_START = 128,
        P_Z = 256, P_Y = 512, P_X = 1024 };

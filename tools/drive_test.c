@@ -16,6 +16,7 @@ void tilt_column(s16 *d, const s16 *s, s16 o) { (void)d; (void)s; (void)o; }
 void half_lines(s16 *a, s16 *b, const s16 *c, const s16 *d, s16 e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
 void copy_vs(s16 *d, const s16 *s) { (void)d; (void)s; } void copy_hs(s16 *d, const s16 *s) { (void)d; (void)s; }
 void split(s16 *a, s16 *b, const s16 *c) { (void)a; (void)b; (void)c; }
+s32 bram(u16 what, const void *a0, const void *a1) { (void)what; (void)a0; (void)a1; return -1; } u16 bram_d1;
 void fill_lines(Lines *p) { (void)p; } void road_loop(Road *r) { (void)r; }
 
 #define KMH(u) ((u) * 50 * 3.6 / 4096)

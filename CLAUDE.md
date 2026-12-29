@@ -17,13 +17,13 @@ hardware.
 - `docs/how-it-works.md`: how the code, memory and frame timing are arranged, and how to test it.
 - `docs/art.md`: the pictures in `art/`, which are the source (Sean edits them), and their limits.
 
-## State (28 December 2026)
+## State (29 December 2026)
 - Step 1 of the plan is built: `run.bat` boots to the arcade grid (3 cars x 5 test courses),
   with a driveable road, hills, tilt, roadside changes, race and lap timers, live settings and
   an autopilot. All five courses hold 50fps in Genesis Plus GX. Not yet run on hardware.
 - `disc/game/` is the game: `sub.c` (car, road and tilt tables), `main.c` (grid, timers, VDP),
   `hot.s` (line interrupts), `road.s` (the road loop), `paper.h` (the printed car on the graphics
-  chip), `shared.h` (the frame passed between the CPUs). `tools/gen_game.py` makes the placeholder
+  chip), `rivals.h`, `save.h` (best times), `shared.h` (the frame passed between the CPUs). `tools/gen_game.py` makes the placeholder
   art and the courses, `tools/gen_car.py` the car's panels.
 - `tools/cost.sh` measures every course headless with the autopilot. Run it after any change to
   the road or tilt code.
@@ -34,7 +34,8 @@ hardware.
   results in design.md, "Step 2 results").
 - Step 3 is under way: Sean likes the handling ("it feels great"; how-it-works.md, "Handling"). Handbrake, grass
   for left and right wheels, and dirt from the wheels and rolling over are in and liked. Rivals, contact, finishing
-  places and medals are in, waiting for a verdict. Still to do: saving, then numbers for each car and surface.
+  places and medals are in and liked. Saving and the medal grid are in, waiting for a verdict. Still to do: numbers for
+  each car and surface.
 
 ## Rules
 - **Measure before believing.** In Ascent every speed estimate was 4-5x optimistic until it

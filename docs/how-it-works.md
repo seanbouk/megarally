@@ -74,6 +74,12 @@ work starts at the vblank interrupt (line 224), not at line 208.
   hidden by a crest, to the nearest 8 pixels.
   A new rival stays hidden for a frame or two until its own picture is ready (`afford`), or the last one's would
   flash up in its place.
+- **Saving** (`save.h`): the sub CPU keeps the best race, best lap and medal for each car and course (room for 8 x
+  10), and writes them to the Mega CD's backup RAM on the finish line: 512 bytes, through the BIOS. The grid asks for
+  them with `CMD_BESTS`. A checksum catches damage. We never format the backup RAM, as that would wipe other games'
+  saves; the grid says if it can't save. Races where the autopilot was on aren't kept. Change `SAVE_VERSION`
+  (`shared.h`) when old times stop meaning anything. In the emulator they're in `build/Genesis Plus GX/scd_E.brm`,
+  written when RetroArch closes. Headless runs start with none, unless `--save FOLDER` is given.
 - `throw_dirt` drops a puff at a wheel whenever enough slipping has added up; `place_puffs` puts them on screen.
   Bits nearer than the car are drawn over it.
 - The numbers are `val` in `sub.c`: TURN, BODY, GRIP, KEEP, PUSH, GRAV, NOSE. They can be changed live (X, Y, Z).

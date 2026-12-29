@@ -37,6 +37,26 @@ fill_lines:
         movem.l (%sp)+,%d2-%d7/%a2-%a3
         rts
 
+| s32 bram(u16 what, const void *a0, const void *a1): the BIOS's backup RAM routines (save.h)
+        .globl  bram, bram_d1
+bram:   movem.l %d2-%d7/%a2-%a6,-(%sp)
+        move.l  48(%sp),%d0
+        move.l  52(%sp),%a0
+        move.l  56(%sp),%a1
+        moveq   #0,%d1
+        jsr     0x5F16
+        bcs.s   1f
+        move.w  %d1,bram_d1
+        swap    %d0
+        clr.w   %d0
+        swap    %d0
+        bra.s   2f
+1:      move.w  %d1,bram_d1
+        moveq   #-1,%d0
+2:      movem.l (%sp)+,%d2-%d7/%a2-%a6
+        rts
+        .comm   bram_d1,2
+
 | void split(s16 *even, s16 *odd, const s16 *src): 224 lines
         .globl  split
 split:  move.l  %a2,-(%sp)

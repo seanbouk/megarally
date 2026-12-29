@@ -670,6 +670,8 @@ static void swap(void) {
     who ^= 1;
 }
 
+#include "save.h"
+
 static void stats(Info *f) {
     f->speed = muls(speed < 0 ? -speed : speed, 45) >> 10;       /* 50 steps a second, /4096, x3.6 */
     f->lap = lap; f->race = race; f->laptime = laptime; f->last = last; f->best = best;
@@ -680,13 +682,22 @@ int main(void) {
     Info *f = &inf;
     u16 token = COMCMD[4];
     chip_setup();
+    load_bests();
     start(0);
     for (;;) {
         while (COMCMD[4] == token) ;                             /* until the main CPU wants another frame */
         token = COMCMD[4];
         lapse();
         u16 cmd = COMCMD[0], pad = COMCMD[1], hit = COMCMD[2], n = COMCMD[3];
+        if (cmd & CMD_BESTS) {
+            while (!(MEMMODE & 2)) ;
+            *(Saved *)FR = saved;
+            MEMMODE |= 1;
+            while (MEMMODE & 2) ;
+            continue;
+        }
         if (cmd & CMD_START) {
+            driving = cmd & 0xFF; kept = helped = 0; inf.record = 0;
             split_on = (cmd & CMD_SPLIT) != 0; show = (cmd & CMD_SHOW) != 0;
             who = 0; n = 1;
             start(cmd); lap_started = 0; robot = 0; line_up(); inf.place = 0; inf.car[0].tall = inf.car[1].tall = 8; inf.car[0].over = inf.car[1].over = 0;
@@ -713,6 +724,8 @@ int main(void) {
         for (u16 i = n; i && !show; i--) { step(who ? 0 : pad); if (racing) drive_rivals(); }
         if (!who) stats(f);
         if (!racing) f->place = 0; else if (!f->finished || !f->place) f->place = my_place;
+        helped |= val[T_AUTO];
+        if (f->finished && !kept && !split_on && !show) { kept = 1; if (!helped) f->record = keep_result(race, best, f->place); }
         f->tun = tun;
         for (u16 i = 0; i < T_COUNT; i++) f->tunval[i] = val[i];
         if (split_on) {                                          /* both cars move every frame; the halves are drawn in turn */

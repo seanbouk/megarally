@@ -51,12 +51,18 @@ def main():
     ap.add_argument('--press', action='append', default=[], help='FRAME:button[:frames]')
     ap.add_argument('--opt', action='append', default=[], help='core option key=value')
     ap.add_argument('--ram', action='append', default=[], help='FRAME:ADDR:LEN (hex): print main CPU work RAM')
+    ap.add_argument('--save', help='folder for the backup RAM; without it every run starts with none saved')
     ap.add_argument('--quiet', action='store_true')
     a = ap.parse_args()
 
     opts = {k.encode(): v.encode() for k, v in (o.split('=', 1) for o in a.opt)}
     keep = []  # keep C strings alive
-    sysdir = C.c_char_p(a.system.encode())
+    sysdir = C.create_string_buffer(a.system.encode())       # buffers, so their addresses stay good
+    import os, tempfile
+    fresh = None if a.save else tempfile.TemporaryDirectory()
+    if a.save:
+        os.makedirs(a.save, exist_ok=True)
+    savedir = C.create_string_buffer((a.save or fresh.name).encode())
     fmt = [0]
     frame = [None]
 
@@ -68,7 +74,7 @@ def main():
 
     def env(cmd, data):
         if cmd in (ENV_GET_SYSTEM_DIRECTORY, ENV_GET_SAVE_DIRECTORY):
-            C.cast(data, C.POINTER(C.c_char_p))[0] = sysdir.value
+            C.cast(data, C.POINTER(C.c_void_p))[0] = C.addressof(sysdir if cmd == ENV_GET_SYSTEM_DIRECTORY else savedir)
             return True
         if cmd == ENV_SET_PIXEL_FORMAT:
             fmt[0] = C.cast(data, C.POINTER(C.c_int))[0]

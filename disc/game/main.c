@@ -22,6 +22,7 @@
 #define CLEAR_TILE (MASK_TILE + 8)
 #define SHADE_TILE (CLEAR_TILE + 1)   /* the two cars' shadows, 32 tiles each */
 #define PUFF_TILE (SHADE_TILE + 64)   /* dirt in the air: 4 tiles each */
+#define MEDAL_TILE (PUFF_TILE + 48)   /* gold, silver, bronze, none: 4 tiles each */
 #define V_HS    0xA800
 #define V_SPR   0xAC00
 #define V_WIN   0xB000
@@ -41,7 +42,7 @@ void copy_longs(void *dst, const void *src, u16 longs);
 u16 idle_wait(void);
 
 static u16 idle_max, busy, drops;
-static u16 best_race[NCARS][NCOURSES], best_place[NCARS][NCOURSES];
+static Saved bests;
 u16 cost[10];                      /* for headless runs: see tools/cost.sh */
 static u16 spr[80 * 4];
 static u16 sel_car, sel_course;
@@ -103,13 +104,17 @@ static void setup(void) {
     put(VRAM((u32)V_A), 4);
     put(CRAM(0), 5); put(CRAM(32), 6); put(CRAM(96), 8);
     put(VRAM((u32)PUFF_TILE * 32), 9);
+    put(VRAM((u32)MEDAL_TILE * 32), 10);
     VCTRL32 = VRAM((u32)MASK_TILE * 32);
     for (u16 i = 0; i < 64; i++) VDATA32 = 0x11111111;
     clear_window();
 }
 
-static u16 car_pals[NCARS][16];
-static void grab_pals(void) { u32 len; const u8 *p = blob(7, &len); copy_longs(car_pals, p, len >> 2); }
+static u16 car_pals[NCARS][16], medal_pal[12];
+static void grab_pals(void) {
+    u32 len; const u8 *p = blob(7, &len); copy_longs(car_pals, p, len >> 2);
+    p = blob(11, &len); copy_longs(medal_pal, p, len >> 2);
+}
 
 /* ---- arcade grid */
 static void page(void) {            /* a blank text page */
@@ -119,32 +124,81 @@ static void page(void) {            /* a blank text page */
     clear_window();
 }
 
+static void get_bests(void) {       /* from the sub CPU, which looks after them */
+    COMCMD[0] = CMD_BESTS; COMCMD[4]++;
+    MEMMODE |= 2; while (!(MEMMODE & 2)) ;
+    while (!(MEMMODE & 1)) ;
+    copy_longs(&bests, WORDRAM, sizeof bests / 4);
+}
+
+/* The grid: a column for each car. The chosen one is wide enough for its times, the others just for a medal,
+   which leaves room for eight cars. */
+#define GRID_X 11
+#define GRID_Y 10
+#define WIDE_COL 11                 /* > medal time */
+#define MOST_NARROW ((39 - GRID_X - WIDE_COL) / (NCARS - 1))
+#define NARROW_COL (MOST_NARROW > 3 ? 3 : MOST_NARROW)
+#define WHITE 0xE000
+#define GREY  0xC000
+
+static void medal(u16 x, u16 y, u16 m) {
+    u16 t = 0xE000 | (MEDAL_TILE + (m ? m - 1 : 3) * 4);
+    at(x, y); VDATA = t; VDATA = t + 2;
+    at(x, y + 1); VDATA = t + 1; VDATA = t + 3;
+}
+
+static void grid(void) {
+    for (u16 y = GRID_Y - 2; y < GRID_Y + NCOURSES * 2; y++) { at(GRID_X, y); for (u16 x = GRID_X; x < 40; x++) VDATA = WHITE; }
+    for (u16 r = 0; r < NCOURSES; r++) {
+        ink = r == sel_course ? WHITE : GREY;
+        at(1, GRID_Y + r * 2); str(course_names[r]);
+    }
+    for (u16 c = 0, x = GRID_X; c < NCARS; c++) {
+        u16 on = c == sel_car;
+        ink = on ? WHITE : GREY;
+        at(x + on, GRID_Y - 2);
+        if (on) str(car_names[c]); else ch(car_names[c][0]);
+        for (u16 r = 0; r < NCOURSES; r++) {
+            const Best *b = &bests.best[c][r];
+            u16 y = GRID_Y + r * 2;
+            medal(x + on, y, b->medal);
+            if (!on) continue;
+            ink = r == sel_course ? WHITE : GREY;
+            at(x, y); ch(r == sel_course ? '>' : ' ');
+            at(x + 3, y); time(b->race);
+        }
+        x += on ? WIDE_COL : NARROW_COL;
+    }
+    ink = WHITE;
+    at(GRID_X - 7, GRID_Y + NCOURSES * 2 + 1); str("BEST LAP  "); time(bests.best[sel_car][sel_course].lap);
+}
+
 static u16 menu(void) {             /* 1: tests wanted */
     page();
+    get_bests();
+    VCTRL32 = CRAM(96 + 4); for (u16 i = 0; i < 12; i++) VDATA = medal_pal[i];       /* race() puts the cars' colours back */
+    VCTRL32 = CRAM(64 + 2); VDATA = 0;
+    VCTRL32 = CRAM(64 + 30); VDATA = 0x888;
     at(15, 3); str("MEGA RALLY");
     at(12, 5); str("ARCADE - 3 LAPS");
-    for (u16 c = 0; c < NCARS; c++) { at(13 + c * 9, 8); str(car_names[c]); }
-    at(3, 22); str("D-PAD CHOOSE   START DRIVE");
-    at(3, 23); str("B GO   A BRAKE   C HANDBRAKE");
-    at(3, 24); str("START BACK HERE");
+    if (bests.state) {
+        at(1, 1); str(bests.state == SAVE_FULL ? "NOT SAVING: THE BACKUP RAM IS FULL" :
+                      bests.state == SAVE_NONE ? "NOT SAVING: NO BACKUP RAM" : "NOT SAVING: BACKUP RAM NOT FORMATTED");
+    }
+    at(3, 23); str("D-PAD CHOOSE   START DRIVE");
+    at(3, 24); str("B GO   A BRAKE   C HANDBRAKE");
     at(3, 25); str("SETTINGS: X NEXT  Y LESS  Z MORE");
-    at(3, 26); str("PRESS C HERE: TESTS");
+    at(3, 26); str("START BACK HERE   C HERE: TESTS");
+    grid();
     VCTRL = 0x8174;
     for (;;) {
-        for (u16 r = 0; r < NCOURSES; r++) {
-            ink = 0xE000;
-            at(1, 10 + r * 2); str(course_names[r]);
-            for (u16 c = 0; c < NCARS; c++) {
-                u8 on = r == sel_course && c == sel_car;
-                at(11 + c * 9, 10 + r * 2); ch(on ? '>' : ' '); ch(best_place[c][r] && best_place[c][r] < 4 ? " GSB"[best_place[c][r]] : ' '); time(best_race[c][r]);
-            }
-        }
         u16 v = vblanks; while (v == vblanks) ;
         u16 hit = pad_hit; pad_hit = 0;
         if (hit & P_UP && sel_course) sel_course--;
         if (hit & P_DOWN && sel_course < NCOURSES - 1) sel_course++;
         if (hit & P_LEFT && sel_car) sel_car--;
         if (hit & P_RIGHT && sel_car < NCARS - 1) sel_car++;
+        if (hit & (P_UP | P_DOWN | P_LEFT | P_RIGHT)) grid();
         if (hit & P_C) return 1;
         if (hit & (P_START | P_A | P_B)) return 0;
     }
@@ -164,7 +218,7 @@ static void hud(const Info *f) {
     static u16 turn;
     turn++;
     u16 all = f->mode != M_TILT, part = turn & 3;
-    if (all || part == 0) { at(0, 2); str("RACE "); time(f->race); str(" LAP "); time(f->laptime); }
+    if (all || part == 0) { at(0, 2); str("RACE "); time(f->race); if (f->record) str("  NEW BEST  "); else { str(" LAP "); time(f->laptime); } }
     if (all || part == 1) {
         at(24, 2); str(" TOP "); time(f->best); ch(' ');
         if (f->finished) str("END"); else { ch('0' + f->lap); ch('/'); ch('0' + LAPS); }
@@ -285,10 +339,6 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
             if (kind == CMD_SHOW) hud_show(f); else hud(f);
             cost[0] = f->ticks_sim; cost[1] = f->ticks_road; cost[2] = f->ticks_tilt; cost[3] = busy; cost[4] = drops;
             cost[5] = f->ticks_cars; cost[6] = f->ticks_chip; cost[7] = f->ticks_wait; cost[8] = f->jobs;
-            if (!kind && f->finished && (!best_race[sel_car][sel_course] || f->race < best_race[sel_car][sel_course]))
-                best_race[sel_car][sel_course] = f->race;
-            if (!kind && f->finished && f->place && (!best_place[sel_car][sel_course] || f->place < best_place[sel_car][sel_course]))
-                best_place[sel_car][sel_course] = f->place;
             first = 0;
             busy = idle >= idle_max ? 0 : 100 - divu(mulu(idle, 100), idle_max);
         }

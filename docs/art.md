@@ -16,6 +16,7 @@ the next build draws the placeholder again. Changing the drawing code does nothi
 | `road.png` | 512x512 | the road and everything beside it | 15 of its own |
 | `backdrop.png` | 512x512 | sky, mountains, far ground | 15 of its own |
 | `dirt.png` | 64x48 | what the wheels throw up: dirt, grass, snow down it; four ages across | the road's |
+| `medals.png` | 64x16 | the grid's gold, silver, bronze and none, 16x16 each; the top 11 rows line up with the text | 12 of its own |
 | `car-colours.png` | 12x3 | the paint: one row per car, one pixel per colour | |
 | `car-bonnet.png`, `-boot`, `-screen`, `-rearwin`, `-roof`, `-nose`, `-tail`, `-under`, `-left`, `-right`, `-wheel` | 31x9 to 65x65 | the panels, 16 pixels a metre (the wheel is 32) | the first row of `car-colours.png` |
 
