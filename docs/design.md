@@ -197,8 +197,8 @@ should need three different techniques for the first three cars.
   also get a very fast start, so the grid looks like a real race before it spreads out.
 - Agreed 29 December: silver for second, bronze for third. On contact both cars are pushed apart. Sean may want
   ours to act heavier, or rivals to turn more when knocked: the MASS and KNOK settings.
-- Built 29 December: at the default PACE the leader's race takes 88s (FLAT RING, BANKS), 96s (CRESTS), 125s
-  (ROADSIDE) and 135s (MIX). The autopilot comes 5th to 8th.
+- Built 29 December: at the default PACE the leader's race takes 86s (FLAT RING, BANKS), 96s (CRESTS), 125s
+  (ROADSIDE) and 135s (MIX). The autopilot comes 4th to 6th.
 
 ## Screen layout and timers
 - Race time and lap time are always on screen (Sean's call: racing games are sports games, and
@@ -342,8 +342,8 @@ In a tilted corner with a rival, each car's picture changes about 12 to 25 times
 (The brown dashes down the left of tilted views are fixed: `CLEAR` in `gen_game.py`.)
 
 ## Step 3 results so far (measured 28 December, Genesis Plus GX, PAL)
-- **Dropped frames in about 1,500, autopilot:** one car 0 on every course. With the real rivals 6, 4, 0, 0
-  and 48 (MIX, tilt and hills together). Average sub CPU 14.5-15.8ms of 20 with one car, 15.8-16.8 with a rival (29 December).
+- **Dropped frames in about 1,500, autopilot:** one car 0 on every course. With the real rivals 1, 2, 0, 5
+  and 42 (MIX, tilt and hills together). Average sub CPU 14.5-15.8ms of 20 with one car, 15.8-16.8 with a rival (29 December).
 - **Smeared road under the horizon** (Sean's video, 29 December): a road going sideways up or down a hill was
   drawn far too wide. Fixed and checked against true perspective with `tools/road_truth.py`.
 - **Rolling over** (Sean's idea, 29 December): turn too hard over a big jump, land sideways, and the car rolls once

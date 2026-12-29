@@ -68,7 +68,7 @@ work starts at the vblank interrupt (line 224), not at line 208.
   backwards, the roll turns it back too. `my_car` lifts it so its corners roll on the ground. In the air or
   rolling it can be 50m from the road before it's put back, not 24.
 - **Rivals** (`rivals.h`): seven, each a distance round the course, a place across it and a speed that drops for
-  bends. They start 80m apart and queue rather than close up, so only the nearest is drawn. The ones near us move
+  bends. They start 120m apart (Sean: 80m made it obvious that one had gone and another come on) and queue rather than close up, so only the nearest is drawn. The ones near us move
   every step, the rest four steps at once in turn. `touch` treats both cars as boxes: they swap speed by weight
   (MASS), and a push away from a car's middle turns it (KNOK for the rival). `show_rival` drops the rows of tiles
   hidden by a crest, to the nearest 8 pixels.

@@ -3,10 +3,10 @@
    much it's been turned. They start spread out ahead of us and stay in order, too far apart for two to be
    worth drawing, so they're met one at a time. rivals[0] is the last of them, the end one leads. */
 #define RIVALS     7
-#define SPREAD     80          /* metres between them at the start */
-#define KEEP_OFF   60          /* metres: any closer to the one in front and it follows at that one's speed */
+#define SPREAD     120         /* metres between them at the start */
+#define KEEP_OFF   100         /* metres: any closer to the one in front and it follows at that one's speed */
 #define SEE_AHEAD  (92 * 128)
-#define SEE_BEHIND (5 * 128)
+#define SEE_BEHIND (13 * 128)  /* show_rival stops sooner, once it's off the bottom of the screen */
 
 typedef struct {
     s32 at;                    /* how far round the race, 1/128 m */
@@ -102,9 +102,9 @@ static __attribute__((noinline)) void drive_rivals(void) {
         r->at = at; r->near = ahead < 100 * 128 && ahead > -30 * 128;
         s16 line = r->home;
 
-        /* flat out it does about 100km/h, the leader a little more; less for a bend coming up */
+        /* flat out it does about 88km/h, the leader a little more; less for a bend coming up */
         u16 k = r->seg + 3; if (k >= co->n) k -= co->n;
-        s16 bend = positive(co->seg[k].head - s->head), want = 2250 + mulu(i, 12) - (bend >> 3) - (bend >> 4) - (bend >> 5);
+        s16 bend = positive(co->seg[k].head - s->head), want = 2000 + mulu(i, 12) - (bend >> 3) - (bend >> 4);
         if (want < 1100) want = 1100;
         want = muls(want, val[T_PACE]) >> 5;
         s16 out = r->side >> 5;
@@ -167,7 +167,7 @@ static __attribute__((noinline)) void show_rival(void) {
     s16 dz = (s16)(s->z - cam_z) + (muls(t->z - s->z, on) >> 9) - (muls(sn(s->head), side) >> 14);
     s16 h = height[k] + (muls(height[t - co->seg] - height[k], on) >> 9);
     s16 z = (muls(dx, view_s) + muls(dz, view_c)) >> 14, x = (muls(dx, view_c) - muls(dz, view_s)) >> 14;
-    if (z < 1340) return;
+    if (z < 920) return;                                         /* 7.2m from the camera: its roof is off the bottom */
     s16 sc = divu((u32)FOCAL * 128 * 256, z);
     s32 across = muls(x, sc) >> 15;
     s16 y = (hor + (s16)(muls(eye - h, sc) >> 11)) >> 4;
@@ -198,6 +198,7 @@ static __attribute__((noinline)) void show_rival(void) {
     p->pitch = muls(height[t - co->seg] - height[k], 20) - muls(slope, 8);
     p->roll = lean();
     p->spin = r->spin; p->steer = -r->turn * 4; p->size = sc - (muls(sc, 5) >> 6);
+    if (p->size > 8191) p->size = 8191;
     p->dive = 0; p->hang = 0;
     inf.car[1].x = sx - 32; inf.car[1].y = y - 32 - (sc >> 9); inf.car[1].shade_y = y - 16;
     inf.car[1].tall = tall; inf.car[1].over = seen_at < 0;
