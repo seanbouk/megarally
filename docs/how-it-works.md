@@ -72,6 +72,8 @@ work starts at the vblank interrupt (line 224), not at line 208.
   every step, the rest four steps at once in turn. `touch` treats both cars as boxes: they swap speed by weight
   (MASS), and a push away from a car's middle turns it (KNOK for the rival). `show_rival` drops the rows of tiles
   hidden by a crest, to the nearest 8 pixels.
+  A new rival stays hidden for a frame or two until its own picture is ready (`afford`), or the last one's would
+  flash up in its place.
 - `throw_dirt` drops a puff at a wheel whenever enough slipping has added up; `place_puffs` puts them on screen.
   Bits nearer than the car are drawn over it.
 - The numbers are `val` in `sub.c`: TURN, BODY, GRIP, KEEP, PUSH, GRAV, NOSE. They can be changed live (X, Y, Z).

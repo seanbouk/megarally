@@ -27,6 +27,7 @@ typedef struct {
     s16 tilt_now;             /* 1/16 pixel per column */
     s16 sky[20];              /* backdrop vertical scroll per column (only [0] when flat) */
     struct { s16 x, y, shade_y; u16 show, fresh, tall, over; } car[2];     /* top left of each 64x64 car and its 64x32 shadow; fresh: redrawn this frame, bit 0 the car, bit 1 the shadow;
+                                 show: 0 hidden, 1 shown, 2 shown but its shadow isn't ready;
                                  tall: rows of tiles that show, from the top (8 is all of it); over: it's in front of our car */
     u16 puffs[2], near[2];    /* how many bits of dirt each player has, and how many are nearer than the car (they come first) */
     struct { s16 y; u16 tile; s16 x; } puff[2][PUFFS];           /* 16x16; tile: from PUFF_TILE */

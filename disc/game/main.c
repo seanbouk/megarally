@@ -213,7 +213,7 @@ static void sprites(const Info *f) {
             *s++ = y + 32; *s++ = (tall - 5) << 8 | n++; *s++ = t + 4; *s++ = x;
         }
     }
-    for (u16 c = 0; c < 2; c++) if (f->car[c].show && f->car[c].tall == 8) for (u16 i = 0; i < 2; i++) {        /* the shadows, behind both */
+    for (u16 c = 0; c < 2; c++) if (f->car[c].show == 1 && f->car[c].tall == 8) for (u16 i = 0; i < 2; i++) {        /* the shadows, behind both */
         *s++ = f->car[c].shade_y + 128; *s++ = 15 << 8 | n++; *s++ = 0xE000 + SHADE_TILE + c * 32 + i * 16; *s++ = f->car[c].x + 128 + i * 32;
     }
     if (f->mode != M_SPLIT) PUFFS_IN(0, f->near[0], f->puffs[0])

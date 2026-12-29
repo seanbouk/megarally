@@ -27,6 +27,7 @@ static u16 my_place;           /* 1-8 */
 static __attribute__((noinline)) void line_up(void) {
     static const s16 homes[4] = { 180, -180, 60, -240 };
     seen = 0; seen_at = 0; my_place = RIVALS + 1;
+    pictured = 0; half[0] = half[1] = 0;                         /* no pictures left over from the last race */
     for (u16 i = 0; i < RIVALS; i++) {
         Rival *r = &rivals[i];
         u16 k = 6 + mulu(i, SPREAD / 4);
@@ -204,5 +205,5 @@ static __attribute__((noinline)) void show_rival(void) {
     inf.car[1].tall = tall; inf.car[1].over = seen_at < 0;
     inf.car[1].show = 1;
     inf.look = r->look;
-    draw_these |= 2;
+    draw_these |= 2; rival_now = r;
 }

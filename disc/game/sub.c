@@ -552,8 +552,13 @@ void cars_when_ready(void) {
 #define BUDGET 560             /* 1/651 of a frame */
 #define SHADE_TICKS 23
 #define TILT_TICKS 180         /* the tilt tables and the longer road, which start suddenly */
+static u8 half[2], late[2];    /* half: its first part is done; late: frames since its shadow was drawn */
+static const void *rival_now, *pictured;       /* the rival on screen, and the one the picture is of */
+static u8 has_car, has_shade;  /* which of its pictures are finished */
 static void afford(const Info *f) {
-    static u8 half[2], late[2], turn;                            /* half: its first part is done */
+    static u8 turn;
+    if (!(draw_these & 2)) rival_now = 0;
+    if (rival_now != pictured) { pictured = rival_now; half[1] = late[1] = has_car = has_shade = 0; }
     u16 tilted = bank_now && tilt_set(), any = 0;
     u16 spent = f->ticks_sim + f->ticks_road + (tilted && f->ticks_tilt < TILT_TICKS ? TILT_TICKS : f->ticks_tilt);
     parts[0] = parts[1] = shades = done = 0;
@@ -576,6 +581,9 @@ shadows:
         if (spent + SHADE_TICKS <= BUDGET || late[c] > 2) { shades |= 1 << c; spent += SHADE_TICKS; late[c] = 0; }
         else late[c]++;
     }
+    /* a new rival stays hidden until its own picture is ready, or the last one's would flash up in its place */
+    has_car |= done & 2; has_shade |= shades & 2;
+    if (rival_now) inf.car[1].show = !has_car ? 0 : has_shade ? 1 : 2;
 }
 
 #define CAR_SIZE 3776          /* 14.75 pixels a metre at 16m, so it just fits its 64 pixels side on */
