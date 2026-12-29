@@ -33,8 +33,8 @@ hardware.
 - Step 2 is finished and Sean is happy with it (printed car, suspension, shadow, two-player split;
   results in design.md, "Step 2 results").
 - Step 3 is under way: Sean likes the handling ("it feels great"; how-it-works.md, "Handling"). Handbrake, grass
-  for left and right wheels, and dirt from the wheels are in, waiting for a verdict. Still to do: real rivals,
-  medals, saving, then numbers for each car and surface.
+  for left and right wheels, and dirt from the wheels and rolling over are in and liked. Rivals, contact, finishing
+  places and medals are in, waiting for a verdict. Still to do: saving, then numbers for each car and surface.
 
 ## Rules
 - **Measure before believing.** In Ascent every speed estimate was 4-5x optimistic until it

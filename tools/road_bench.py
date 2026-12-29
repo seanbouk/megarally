@@ -11,9 +11,11 @@ W = os.path.expanduser('~/megarally-build/gen/')
 TOOL = os.path.expanduser('~/ascent-harness/bin/m68kcall')
 REF = os.path.expanduser('~/megarally-road.ref')
 sym = {l.split()[2]: int(l.split()[0], 16) for l in open(W + 'sub.sym')}
+names = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../disc/game/shared.h')).read().split('enum { T_TURN')[1].split('}')[0]
+AUTO = names.split(', ').index('T_AUTO') * 2        # where that setting is in val[]
 ARG = 0x7FFF0
 def run(c):
-    calls = ['0 @%x=0000%04x !start' % (ARG, c << 4 | c % 3), '0 @%x=0001 !step' % (sym['val'] + 28)]     # AUTO, the 15th setting
+    calls = ['0 @%x=0000%04x !start' % (ARG, c << 4 | c % 3), '0 @%x=0001 !step' % (sym['val'] + AUTO)]
     n = 0
     for i in range(100):
         # look about a bit too, off the racing line

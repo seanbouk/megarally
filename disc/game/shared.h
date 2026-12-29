@@ -12,7 +12,7 @@ typedef unsigned int u32; typedef signed int s32;
 #define LAPS       3
 
 /* settings, changed with X (next; previous with up held), Y (less) and Z (more) */
-enum { T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_NOSE, T_WIDE, T_CAM, T_HILL, T_TILT, T_SIDE, T_ROLL, T_CARS, T_AUTO, T_COUNT };
+enum { T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_NOSE, T_WIDE, T_CAM, T_HILL, T_TILT, T_SIDE, T_ROLL, T_PACE, T_MASS, T_KNOK, T_CARS, T_AUTO, T_COUNT };
 
 #define PUFFS      8          /* bits of dirt in the air, for each player */
 #define CARBUF     0x5000     /* the two 64x64 car pictures, from the start of Word RAM */
@@ -26,13 +26,15 @@ typedef struct {
 #define M_SPLIT 2             /*   two players: a value for each plane every line, at the start of vst */
     s16 tilt_now;             /* 1/16 pixel per column */
     s16 sky[20];              /* backdrop vertical scroll per column (only [0] when flat) */
-    struct { s16 x, y, shade_y; u16 show, fresh, pad; } car[2];     /* top left of each 64x64 car and its 64x32 shadow; fresh: redrawn this frame, bit 0 the car, bit 1 the shadow */
+    struct { s16 x, y, shade_y; u16 show, fresh, tall, over; } car[2];     /* top left of each 64x64 car and its 64x32 shadow; fresh: redrawn this frame, bit 0 the car, bit 1 the shadow;
+                                 tall: rows of tiles that show, from the top (8 is all of it); over: it's in front of our car */
     u16 puffs[2], near[2];    /* how many bits of dirt each player has, and how many are nearer than the car (they come first) */
     struct { s16 y; u16 tile; s16 x; } puff[2][PUFFS];           /* 16x16; tile: from PUFF_TILE */
     u16 speed;                /* km/h */
     u16 lap;                  /* 1..LAPS */
     u16 race, laptime, last, best;     /* in 50ths of a second; 0 = none yet */
     u16 finished;
+    u16 place, look;          /* 1-8, or 0 with no rivals; which of the other two liveries the rival in sight has */
     u16 tun, tunval[T_COUNT];
     u16 ticks_sim, ticks_road, ticks_tilt, ticks_cars;   /* sub CPU stopwatch, 30.72us each */
     u16 ticks_chip, ticks_wait, jobs, pad[1 + (T_COUNT & 1)];        /* chip: first job to last; wait: time we stood waiting for it */

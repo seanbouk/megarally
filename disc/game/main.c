@@ -41,7 +41,7 @@ void copy_longs(void *dst, const void *src, u16 longs);
 u16 idle_wait(void);
 
 static u16 idle_max, busy, drops;
-static u16 best_race[NCARS][NCOURSES];
+static u16 best_race[NCARS][NCOURSES], best_place[NCARS][NCOURSES];
 u16 cost[10];                      /* for headless runs: see tools/cost.sh */
 static u16 spr[80 * 4];
 static u16 sel_car, sel_course;
@@ -136,7 +136,7 @@ static u16 menu(void) {             /* 1: tests wanted */
             at(1, 10 + r * 2); str(course_names[r]);
             for (u16 c = 0; c < NCARS; c++) {
                 u8 on = r == sel_course && c == sel_car;
-                at(11 + c * 9, 10 + r * 2); ch(on ? '>' : ' '); ch(' '); time(best_race[c][r]);
+                at(11 + c * 9, 10 + r * 2); ch(on ? '>' : ' '); ch(best_place[c][r] && best_place[c][r] < 4 ? " GSB"[best_place[c][r]] : ' '); time(best_race[c][r]);
             }
         }
         u16 v = vblanks; while (v == vblanks) ;
@@ -153,20 +153,36 @@ static u16 menu(void) {             /* 1: tests wanted */
 /* ---- timers and readouts, in the two rows above the view */
 static u16 pct(u16 ticks) { return divu(mulu(ticks, 100), 651); }     /* 651 x 30.72us = one PAL frame */
 
+static void nth(u16 p) {                         /* 3 letters */
+    if (!p) { str("   "); return; }
+    ch('0' + p); str(p == 1 ? "ST" : p == 2 ? "ND" : p == 3 ? "RD" : "TH");
+}
+
 static void hud(const Info *f) {
-    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "CARS", "AUTO" };
-    static u16 turn;                                /* tilted views are short of time: a row each frame in turn */
-    turn ^= 1;
-    if (f->mode != M_TILT || turn) {
-    at(0, 2); str("RACE "); time(f->race); str(" LAP "); time(f->laptime);
-    str(" TOP "); time(f->best); ch(' ');
-    if (f->finished) str("END"); else { ch('0' + f->lap); ch('/'); ch('0' + LAPS); }
+    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "PACE", "MASS", "KNOK", "CARS", "AUTO" };
+    /* tilted views are short of time: a quarter each frame in turn */
+    static u16 turn;
+    turn++;
+    u16 all = f->mode != M_TILT, part = turn & 3;
+    if (all || part == 0) { at(0, 2); str("RACE "); time(f->race); str(" LAP "); time(f->laptime); }
+    if (all || part == 1) {
+        at(24, 2); str(" TOP "); time(f->best); ch(' ');
+        if (f->finished) str("END"); else { ch('0' + f->lap); ch('/'); ch('0' + LAPS); }
     }
-    if (f->mode == M_TILT && turn) return;
-    at(0, 3); num(f->speed, 3, ' '); str("KMH ");
-    str(names[f->tun]); ch(' '); num(f->tunval[f->tun], 2, ' ');
-    str(" SUB"); num(pct(f->ticks_sim + f->ticks_road + f->ticks_tilt + f->ticks_cars), 3, ' ');
-    str("% MAIN"); num(busy, 3, ' '); str("% DROP"); num(drops, 3, ' ');
+    if (f->finished && f->place) {
+        if (!all && part != 2) return;
+        at(0, 3); str("FINISHED "); nth(f->place);
+        str(f->place == 1 ? "  GOLD MEDAL  " : f->place == 2 ? "  SILVER MEDAL" : f->place == 3 ? "  BRONZE MEDAL" : "  NO MEDAL    "); str("  PRESS START ");
+        return;
+    }
+    if (all || part == 2) {
+        at(0, 3); num(f->speed, 3, ' '); str("KMH "); nth(f->place); ch(' ');
+        str(names[f->tun]); ch(' '); num(f->tunval[f->tun], 2, ' ');
+    }
+    if (all || part == 3) {
+        at(18, 3); str(" SUB"); num(pct(f->ticks_sim + f->ticks_road + f->ticks_tilt + f->ticks_cars), 3, ' ');
+        str(" MAIN"); num(busy, 3, ' '); str(" DR"); num(drops, 3, ' ');
+    }
 }
 
 static void ms(u16 ticks) {         /* 30.72us each -> n.n ms */
@@ -187,15 +203,17 @@ static void sprites(const Info *f) {
 #define PUFFS_IN(c, from, to) for (u16 i = from; i < to; i++) { \
         *s++ = f->puff[c][i].y + 128; *s++ = 5 << 8 | n++; *s++ = 0x8000 + PUFF_TILE + f->puff[c][i].tile; *s++ = f->puff[c][i].x + 128; }
     if (f->mode != M_SPLIT) PUFFS_IN(0, 0, f->near[0])
-    for (u16 c = 0; c < 2; c++) {                                /* ours first, so it covers the rival */
+    for (u16 j = 0; j < 2; j++) {                                /* ours first, so it covers the rival, unless that's nearer */
+        u16 c = j ^ f->car[1].over, tall = f->car[c].tall;
         if (!f->car[c].show) continue;
         u16 y = f->car[c].y + 128, x = f->car[c].x + 128, t = (c ? 0xE000 : 0xC000) + CAR_TILE + c * 64;
         for (u16 i = 0; i < 8; i++, x += 8, t += 8) {
-            *s++ = y;      *s++ = 3 << 8 | n++; *s++ = t;     *s++ = x;
-            *s++ = y + 32; *s++ = 3 << 8 | n++; *s++ = t + 4; *s++ = x;
+            *s++ = y;      *s++ = (tall < 4 ? tall - 1 : 3) << 8 | n++; *s++ = t;     *s++ = x;
+            if (tall < 5) continue;
+            *s++ = y + 32; *s++ = (tall - 5) << 8 | n++; *s++ = t + 4; *s++ = x;
         }
     }
-    for (u16 c = 0; c < 2; c++) if (f->car[c].show) for (u16 i = 0; i < 2; i++) {        /* the shadows, behind both */
+    for (u16 c = 0; c < 2; c++) if (f->car[c].show && f->car[c].tall == 8) for (u16 i = 0; i < 2; i++) {        /* the shadows, behind both */
         *s++ = f->car[c].shade_y + 128; *s++ = 15 << 8 | n++; *s++ = 0xE000 + SHADE_TILE + c * 32 + i * 16; *s++ = f->car[c].x + 128 + i * 32;
     }
     if (f->mode != M_SPLIT) PUFFS_IN(0, f->near[0], f->puffs[0])
@@ -210,14 +228,15 @@ static void picture(const u8 *from, u16 to, u16 words) {
 }
 
 static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
-    static u16 mode;
+    static u16 mode, look;
     const Frame *w = (const Frame *)WORDRAM;
     static Info info; const Info *f = &info;
     u16 first = 1, last_v;
     VCTRL = 0x8C89;                                 /* shadow mode: colour 15 of palette 3 darkens what's behind a sprite */
     VCTRL = 0x8134; VCTRL = 0x9204;                 /* window: top 4 rows only */
     clear_window();
-    u16 rival = sel_car == NCARS - 1 ? 0 : sel_car + 1;
+    u16 rival = sel_car == NCARS - 1 ? 0 : sel_car + 1, other = rival == NCARS - 1 ? 0 : rival + 1;
+    look = 0;
     VCTRL32 = CRAM(64); for (u16 i = 0; i < 16; i++) VDATA = car_pals[sel_car][i];
     VCTRL32 = CRAM(96 + 4); for (u16 i = 2; i < 14; i++) VDATA = car_pals[rival][i];     /* shares the timers' palette */
     if (kind == CMD_SPLIT) {
@@ -241,6 +260,10 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
             COMCMD[4]++;                            /* the sub CPU can start on the next frame */
             copy_longs(&info, &w->i, sizeof info / 4);
             mode = info.mode;
+            if (info.look != look) {                /* the next rival, in its own colours */
+                look = info.look; const u16 *p = car_pals[look ? other : rival];
+                VCTRL32 = CRAM(96 + 4); for (u16 i = 2; i < 14; i++) VDATA = p[i];
+            }
             if (mode == M_SPLIT) copy_longs(vst_table, w->vst, VS_N);
             else if (mode == M_TILT) copy_longs(vst_table, w->vst, TILT_N * 10);
             else copy_longs(vs_table, w->vs, VS_N / 2);
@@ -264,6 +287,8 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
             cost[5] = f->ticks_cars; cost[6] = f->ticks_chip; cost[7] = f->ticks_wait; cost[8] = f->jobs;
             if (!kind && f->finished && (!best_race[sel_car][sel_course] || f->race < best_race[sel_car][sel_course]))
                 best_race[sel_car][sel_course] = f->race;
+            if (!kind && f->finished && f->place && (!best_place[sel_car][sel_course] || f->place < best_place[sel_car][sel_course]))
+                best_place[sel_car][sel_course] = f->place;
             first = 0;
             busy = idle >= idle_max ? 0 : 100 - divu(mulu(idle, 100), idle_max);
         }

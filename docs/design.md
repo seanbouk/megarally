@@ -195,7 +195,10 @@ should need three different techniques for the first three cars.
 - Agreed 27 December: eight cars to start with, then judge by feel. It's close to Wipeout's
   system (spaced-out overtaking), but strictly one rival at a time. Wipeout's front-runners
   also get a very fast start, so the grid looks like a real race before it spreads out.
-- Suggested, not settled: silver for second, bronze for third.
+- Agreed 29 December: silver for second, bronze for third. On contact both cars are pushed apart. Sean may want
+  ours to act heavier, or rivals to turn more when knocked: the MASS and KNOK settings.
+- Built 29 December: at the default PACE the leader's race takes 88s (FLAT RING, BANKS), 96s (CRESTS), 125s
+  (ROADSIDE) and 135s (MIX). The autopilot comes 5th to 8th.
 
 ## Screen layout and timers
 - Race time and lap time are always on screen (Sean's call: racing games are sports games, and
@@ -334,14 +337,13 @@ In a tilted corner with a rival, each car's picture changes about 12 to 25 times
 | Handling, one car, with left and right wheels on their own ground and the dirt they throw up | 1.5 (it was 1.1 without) |
 | One printed car, every frame | 6.1 (half that at 25fps) |
 | Tilt | 4 more for its tables, 0.5 more road; main CPU goes from 36% to 60% |
-| Rival's place on the road | 0.4 |
+| Seven rivals, contact, and placing the one in sight | 1.0 |
 
-**Known faults:** a rival behind a crest isn't hidden.
 (The brown dashes down the left of tilted views are fixed: `CLEAR` in `gen_game.py`.)
 
 ## Step 3 results so far (measured 28 December, Genesis Plus GX, PAL)
-- **Dropped frames in about 1,500, autopilot:** one car 0 on every course. With a rival 2, 1, 0, 1
-  and 4 (MIX). Average sub CPU 14.5-15.8ms of 20 with one car, 15.8-16.8 with a rival (29 December).
+- **Dropped frames in about 1,500, autopilot:** one car 0 on every course. With the real rivals 6, 4, 0, 0
+  and 48 (MIX, tilt and hills together). Average sub CPU 14.5-15.8ms of 20 with one car, 15.8-16.8 with a rival (29 December).
 - **Smeared road under the horizon** (Sean's video, 29 December): a road going sideways up or down a hill was
   drawn far too wide. Fixed and checked against true perspective with `tools/road_truth.py`.
 - **Rolling over** (Sean's idea, 29 December): turn too hard over a big jump, land sideways, and the car rolls once

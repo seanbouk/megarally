@@ -58,7 +58,7 @@ static void bend(double kmh, double to, int lift) {
     printf("  in at %3.0f %s, let go at %2.0f: nose ends at %3.0f, slides up to %2.0f degrees, slowest %3.0f, gripping again after %.1fs at %3.0f km/h, %2.0fm on and %2.0fm across\n",
            kmh, lift ? "braking" : "flat out", to, nose_at, slip, low, out / 50., KMH(total()), pz / 4096. - z0, px / 4096. - x0);
 }
-int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road, 3 stopping, grass and the air, 4 rolling over */
+int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road, 3 stopping, grass and the air, 4 rolling over, 5 racing the rivals */
     int part = n_args > 1 ? atoi(arg[1]) : 0, bad = 0;
     open_field = part == 0;
     if (part == 0) {
@@ -97,6 +97,41 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
         open_field = 1; speed_up(120); int was = nose; high += 65536 * 3; floor_y = high - 65536 * 3; flying = 1; printf("dropped from 3m: nose");
         for (int i = 0; i < 60 && flying; i++) { step(0); if (i % 8 == 7) printf(" %d", nose - was); } printf("\n");
         return bad;
+    }
+    if (part == 5) {
+        /* what each rival does over a race on its own, then the autopilot against them, then being bumped */
+        for (int k = 0; k < 5; k++) {
+            start(k << 4); line_up(); int end[RIVALS] = { 0 }, close = 99999; lat = 9999;
+            for (int n = 1; n < 12000 && !end[0]; n++) {
+                lap = 1; seg = 0; along = 0; lat = 3000; drive_rivals();
+                for (int i = 0; i < RIVALS; i++) if (!end[i] && rivals[i].lap >= LAPS) end[i] = n;
+                for (int i = 1; i < RIVALS; i++) { int d = its_way(&rivals[i]) - its_way(&rivals[i - 1]); if (d < close) close = d; }
+            }
+            printf("course %d: leader takes %.1fs, last %.1fs, closest together %.0fm\n", k, end[RIVALS - 1] / 50., end[0] / 50., close / 128.);
+            for (int auto_pace = 0; auto_pace < 2; auto_pace++) {
+                start(k << 4); line_up(); lap_started = 0; robot = 1; val[T_PACE] = auto_pace ? 26 : 32; int n = 0, met = 0, touched = 0; double worst = 0; Rival *was = 0; char how[400] = "";
+                for (; !finished && n < 20000; n++) {
+                    int p = my_place; s32 a = vx, b = vz; step(0); a = vx; b = vz; drive_rivals();
+                    double h = hypot(vx - a, vz - b) / 65536 * 50 * 3.6; if (h > .5) touched++; if (h > worst) worst = h;
+                    if (my_place < p && strlen(how) < 380) sprintf(how + strlen(how), " %.0f", n / 50.);
+                }
+                printf("  autopilot, pace %d: place %d in %.1fs, hits %d (hardest %.0f km/h), passed at%s\n", val[T_PACE], my_place, race / 50., touched, worst, how);
+            }
+            robot = 0; val[T_PACE] = 32;
+        }
+        static const char *names[] = { "up the back at 40km/h more", "its left rear, going right", "its left front, going right" };
+        for (int mass = 4; mass < 8; mass += 2) for (int t = 0; t < 3; t++) {
+            start(0); line_up(); val[T_MASS] = mass; Rival *r = &rivals[0];
+            for (int n = 0; n < 200; n++) { step(0); vx = vz = 0; seg = 0; drive_rivals(); }
+            seg = r->seg; const Seg *s = &co->seg[seg]; int ahead = t == 0 ? 520 : t == 1 ? 300 : -200, off = t == 0 ? 0 : -225;
+            s16 a = sn(s->head), b = cs(s->head); int l = (r->side >> 5) + off, o = (r->on >> 5) - ahead;
+            px = (s->x + ((muls(b, l) + muls(a, o)) >> 14)) << 5; pz = (s->z + ((muls(b, o) - muls(a, l)) >> 14)) << 5;
+            heading = yaw = s->head + (t ? 1800 : 0); int v = r->v + (t == 0 ? 910 : 100); vx = muls(sn(heading), v) >> 10; vz = muls(cs(heading), v) >> 10; speed = v;
+            high = floor_y = floor_was = (s32)seg_y(s) << 9; double v0 = KMH(total()), r0 = KMH(r->v); int most = 0, side0 = r->side >> 5, far = 0; u16 h0 = heading; double me_turn = 0;
+            for (int n = 0; n < 100; n++) { step(P_B); drive_rivals(); if (abs(r->skew) > abs(most)) most = r->skew; if (abs((r->side >> 5) - side0) > abs(far)) far = (r->side >> 5) - side0; if (n == 25) me_turn = (s16)(heading - h0) * 360. / 65536; if (n == 25) printf("  weight %d, %s: us %.0f to %.0f km/h, turned %.0f; it %.0f to %.0f", mass, names[t], v0, KMH(total()), me_turn, r0, KMH(r->v)); }
+            printf(", turned %.0f, moved %.1fm, after 2s it points %.0f\n", most * 360. / 65536, far / 128., r->skew * 360. / 65536);
+        }
+        return 0;
     }
     if (part == 4) {
         /* from every other piece of the hilly courses, at three speeds: turn hard one way as it takes off */

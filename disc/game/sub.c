@@ -64,11 +64,14 @@ static u16 tun = T_TURN;
    GRAV  gravity, the same (26 is real)
    NOSE  how front-heavy it is: how quickly the nose drops in the air
    WIDE  the road, in metres
-   ROLL  how fast it must be going sideways to roll when it lands hard, in 5km/h; 0: never */
-/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL CARS AUTO */
-static u16 val[T_COUNT] =          { 12,   9,  15,   3,  32,  30,   3,  10,  12,   4,   5,   0,  12,   1,   0 };
-static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30,   2,   1 };
-static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,   1,   0 };
+   ROLL  how fast it must be going sideways to roll when it lands hard, in 5km/h; 0: never
+   PACE  how fast the rivals go, in 32nds
+   MASS  our weight when we touch one, in eighths of both cars' together: 4 is the same, more is heavier
+   KNOK  how much a knock turns a rival */
+/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL PACE MASS KNOK CARS AUTO */
+static u16 val[T_COUNT] =          { 12,   9,  15,   3,  32,  30,   3,  10,  12,   4,   5,   0,  12,  32,   4,   4,   2,   0 };
+static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30,  48,   7,   8,   2,   1 };
+static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  16,   1,   0,   1,   0 };
 
 /* direction of (x, z): 0 is +z, positive to the right */
 static u16 direction(s16 x, s16 z) {
@@ -576,7 +579,6 @@ shadows:
 }
 
 #define CAR_SIZE 3776          /* 14.75 pixels a metre at 16m, so it just fits its 64 pixels side on */
-static u16 rival_t;
 static s16 lean(void) { return tilt_set() ? muls(muls(bank_now >> 4, tilt_set()), 5) >> 1 : 0; }     /* the view's tilt, as an angle */
 static void my_car(u16 b, s16 x) {
     Pose *p = &pose[b];
@@ -601,36 +603,7 @@ static void my_car(u16 b, s16 x) {
     draw_these |= 1 << b;
 }
 
-/* a stand-in rival: drifts between 4m and 36m ahead of us along the course, just to look at */
-static void rival(void) {
-    rival_t++;
-    s16 d = (rival_t & 1023) - 512; if (d < 0) d = -d;
-    s16 on = 512 + d * 8 + along;
-    u16 k = seg + (on >> 9);
-    if (k >= co->n) k -= co->n;
-    const Seg *s = &co->seg[k], *t = k + 1 == co->n ? co->seg : s + 1;
-    on &= 511;
-    s16 side = 180;                                              /* 1.4m right of the middle */
-    s16 dx = s->x + (muls(t->x - s->x, on) >> 9) + (muls(cs(s->head), side) >> 14) - cam_x;
-    s16 dz = s->z + (muls(t->z - s->z, on) >> 9) - (muls(sn(s->head), side) >> 14) - cam_z;
-    s16 h = height[k] + (muls(height[t - co->seg] - height[k], on) >> 9);
-    s16 z = (muls(dx, view_s) + muls(dz, view_c)) >> 14, x = (muls(dx, view_c) - muls(dz, view_s)) >> 14;
-    inf.car[1].show = 0;
-    if (z < 1200) return;
-    s16 sc = divu((u32)FOCAL * 128 * 256, z);
-    s16 sx = 160 + (muls(x, sc) >> 15), y = (hor + (s16)(muls(eye - h, sc) >> 11)) >> 4;
-    if (sx < -32 || sx > 352) return;
-    Pose *p = &pose[1];
-    u16 head = s->head + (s16)(muls(t->head - s->head, on) >> 9);
-    p->yaw = head - yaw - direction(x, z);                       /* seen from the side when off to one side */
-    p->cam = direction(eye - h, z);
-    p->pitch = muls(height[t - co->seg] - height[k], 20) - muls(slope, 8);
-    p->roll = lean();
-    p->spin = rival_t * 3000; p->steer = 0; p->size = sc - (muls(sc, 5) >> 6);
-    inf.car[1].x = sx - 32; inf.car[1].y = y - 32 - (sc >> 9); inf.car[1].shade_y = y - 16;
-    inf.car[1].show = 1;
-    draw_these |= 2;
-}
+#include "rivals.h"
 
 /* where the dirt is on screen */
 static void place_puffs(u16 b, s16 middle, s16 across) {         /* across: half the width it can be seen in */
@@ -708,7 +681,7 @@ int main(void) {
         if (cmd & CMD_START) {
             split_on = (cmd & CMD_SPLIT) != 0; show = (cmd & CMD_SHOW) != 0;
             who = 0; n = 1;
-            start(cmd); lap_started = 0; robot = 0;
+            start(cmd); lap_started = 0; robot = 0; line_up(); inf.place = 0; inf.car[0].tall = inf.car[1].tall = 8; inf.car[0].over = inf.car[1].over = 0;
             inf.car[0].show = inf.car[1].show = 0;
             inf.puffs[0] = inf.puffs[1] = inf.near[0] = inf.near[1] = 0;
             if (split_on) {
@@ -728,8 +701,10 @@ int main(void) {
             if (tun == T_WIDE) set_width();
         }
         if (n > 4) n = 4;
-        for (u16 i = n; i && !show; i--) step(who ? 0 : pad);
+        u16 racing = !split_on && !show && val[T_CARS] == 2;
+        for (u16 i = n; i && !show; i--) { step(who ? 0 : pad); if (racing) drive_rivals(); }
         if (!who) stats(f);
+        if (!racing) f->place = 0; else if (!f->finished || !f->place) f->place = my_place;
         f->tun = tun;
         for (u16 i = 0; i < T_COUNT; i++) f->tunval[i] = val[i];
         if (split_on) {                                          /* both cars move every frame; the halves are drawn in turn */
@@ -741,7 +716,7 @@ int main(void) {
             view();
             my_car(split_on ? who : 0, split_on ? 80 + who * 160 : 160);
             place_puffs(player(), split_on ? 80 + who * 160 : 160, split_on ? 80 : 160);
-            if (!split_on) { if (val[T_CARS] == 2) rival(); else inf.car[1].show = 0; }
+            if (!split_on) { if (racing) show_rival(); else inf.car[1].show = 0; }
         }
         if (!split_on && !show) afford(f);
         else { shades = done = draw_these; for (u16 i = 0; i < 2; i++) parts[i] = draw_these >> i & 1 ? 3 : 0; }

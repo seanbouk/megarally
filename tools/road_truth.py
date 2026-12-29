@@ -15,11 +15,13 @@ L=(sys.argv[2] if len(sys.argv)>2 else 'megarally-build')
 W='//wsl.localhost/Ubuntu-24.04'+HOME+'/'+L+'/gen/'; LW=HOME+'/'+L+'/gen/'
 TOOL='wsl -d Ubuntu-24.04 -u dev --'.split()+[HOME+'/ascent-harness/bin/m68kcall']
 sym={l.split()[2]:int(l.split()[0],16) for l in open(W+'sub.sym')}
+names = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../disc/game/shared.h')).read().split('enum { T_TURN')[1].split('}')[0]
+AUTO = names.split(', ').index('T_AUTO') * 2        # where that setting is in val[]
 ARG=0x7FFF0
 txt=open(W+'courses.h').read()
 C=[np.array([[int(v) for v in m.split(',')] for m in re.findall(r'\{(-?\d+(?:,-?\d+){6})\}',b)]) for b in re.findall(r'course\d\[\] = \{(.*?)\};',txt,re.S)]
 def run(c):
-    calls=['0 @%x=0000%04x !start'%(ARG,c<<4|c%3),'0 @%x=0001 !step'%(sym['val']+28)]
+    calls=['0 @%x=0000%04x !start'%(ARG,c<<4|c%3),'0 @%x=0001 !step'%(sym['val'] + AUTO)]
     for i in range(150):
         calls+=['0 @%x=00000000 !step'%ARG]*(11)+['0 !view','0 !road']
     o=subprocess.run(TOOL+['--load-addr','0x10000','--out','%x:%x'%(sym['lvs']+64,352),'--out','%x:%x'%(sym['lhs']+128,704),'--out','%x:%x'%(sym['rd'],80),LW+'sub.bin',LW+'sub.sym','road'],input='\n'.join(calls)+'\n',capture_output=True,text=True)

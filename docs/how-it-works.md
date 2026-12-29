@@ -67,6 +67,11 @@ work starts at the vblank interrupt (line 224), not at line 208.
   round to where it points, for about 15% of its speed. If it's off the road pointing further away, or nearly
   backwards, the roll turns it back too. `my_car` lifts it so its corners roll on the ground. In the air or
   rolling it can be 50m from the road before it's put back, not 24.
+- **Rivals** (`rivals.h`): seven, each a distance round the course, a place across it and a speed that drops for
+  bends. They start 80m apart and queue rather than close up, so only the nearest is drawn. The ones near us move
+  every step, the rest four steps at once in turn. `touch` treats both cars as boxes: they swap speed by weight
+  (MASS), and a push away from a car's middle turns it (KNOK for the rival). `show_rival` drops the rows of tiles
+  hidden by a crest, to the nearest 8 pixels.
 - `throw_dirt` drops a puff at a wheel whenever enough slipping has added up; `place_puffs` puts them on screen.
   Bits nearer than the car are drawn over it.
 - The numbers are `val` in `sub.c`: TURN, BODY, GRIP, KEEP, PUSH, GRAV, NOSE. They can be changed live (X, Y, Z).
@@ -109,7 +114,7 @@ Palettes: 0 road, 1 backdrop, 2 car, 3 text.
   sub CPU's times (30.72us units), main CPU % busy and dropped frames.
 - `retro_run.py` also runs under Windows Python with RetroArch's own core
   (`C:/RetroArch-Win64/cores/genesis_plus_gx_libretro.dll`), to check exactly what Sean sees.
-- `cost.sh` runs the courses side by side; `CARS=2` adds the rival and `WIDE=12` widens the road (from Windows set `WSLENV=CARS:WIDE`).
+- `cost.sh` runs the courses side by side; `CARS=2` adds the rivals (the game's default; `cost.sh`'s is 1) and `WIDE=12` widens the road (from Windows set `WSLENV=CARS:WIDE`).
 - `tools/road_truth.py` compares the road with true perspective from the same cameras and saves the worst
   frames as pictures. Use it for anything that looks odd in the distance: it shows what should be there.
 - `tools/road_bench.py` times the road on the 68000 harness and checks its output against a saved
