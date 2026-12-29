@@ -49,16 +49,19 @@ static inline s16 positive(s16 a) { return a < 0 ? -a : a; }
    Whichever way they overlap least is the way they hit. They're pushed apart, and swap speed by weight:
    MASS is ours, in eighths of the two together. A push away from a car's middle also turns it; KNOK is how
    much it turns the rival. */
+static u16 rival_car(const Rival *r) { u16 c = next_car(car); return r->look ? next_car(c) : c; }       /* the main CPU has the same rule for its colours */
+
 static void touch(Rival *r, s16 dz) {                            /* dz: how far ahead it is, 1/128 m */
     if (high - floor_y > 78000) return;                          /* we're over the top of it: 1.2m */
     const Seg *s = &co->seg[seg];
     s16 a = sn(s->head), b = cs(s->head), c = positive(cs(heading - s->head)), d = positive(sn(heading - s->head));
     s16 dx = (s16)(r->side >> 5) - lat;
-    s16 oz = ((muls(c, 256) + muls(d, 109)) >> 14) + 256 - positive(dz), ox = ((muls(c, 109) + muls(d, 256)) >> 14) + 109 - positive(dx);
+    const Model *us = body, *it = &models[rival_car(r)];
+    s16 oz = ((muls(c, us->half_l) + muls(d, us->half_w)) >> 14) + it->half_l - positive(dz), ox = ((muls(c, us->half_w) + muls(d, us->half_l)) >> 14) + it->half_w - positive(dx);
     if (oz <= 0 || ox <= 0) return;
     s16 wx = vx >> 4, wz = vz >> 4;
     u16 across = ox < oz;
-    s16 mine = val[T_MASS], theirs = 8 - mine;                   /* who gets how much of it: the lighter one gets more */
+    s16 mine = my[T_MASS], theirs = 8 - mine;                   /* who gets how much of it: the lighter one gets more */
     s16 way = (across ? dx : dz) < 0 ? -1 : 1, over = across ? ox : oz;
     s16 closing = across ? ((muls(wx, b) - muls(wz, a)) >> 14) - r->sv : ((muls(wx, a) + muls(wz, b)) >> 14) - r->v;
     if (way < 0) closing = -closing;
@@ -200,6 +203,7 @@ static __attribute__((noinline)) void show_rival(void) {
     p->roll = lean();
     p->spin = r->spin; p->steer = -r->turn * 4; p->size = sc - (muls(sc, 5) >> 6);
     if (p->size > 8191) p->size = 8191;
+    p->model = rival_car(r);
     p->dive = 0; p->hang = 0;
     inf.car[1].x = sx - 32; inf.car[1].y = y - 32 - (sc >> 9); inf.car[1].shade_y = y - 16;
     inf.car[1].tall = tall; inf.car[1].over = seen_at < 0;

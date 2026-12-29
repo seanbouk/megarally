@@ -132,7 +132,7 @@ static void get_bests(void) {       /* from the sub CPU, which looks after them 
 }
 
 /* The grid: a column for each car. The chosen one is wide enough for its times, the others just for a medal,
-   which leaves room for eight cars. */
+   which leaves room for nine cars. */
 #define GRID_X 11
 #define GRID_Y 10
 #define WIDE_COL 11                 /* > medal time */
@@ -148,16 +148,16 @@ static void medal(u16 x, u16 y, u16 m) {
 }
 
 static void grid(void) {
-    for (u16 y = GRID_Y - 2; y < GRID_Y + NCOURSES * 2; y++) { at(GRID_X, y); for (u16 x = GRID_X; x < 40; x++) VDATA = WHITE; }
+    for (u16 y = GRID_Y - 3; y < GRID_Y + NCOURSES * 2; y++) { at(GRID_X, y); for (u16 x = GRID_X; x < 40; x++) VDATA = WHITE; }
     for (u16 r = 0; r < NCOURSES; r++) {
         ink = r == sel_course ? WHITE : GREY;
         at(1, GRID_Y + r * 2); str(course_names[r]);
     }
-    for (u16 c = 0, x = GRID_X; c < NCARS; c++) {
+    for (u16 c = 0, x = GRID_X, low = 0; c < NCARS; c++) {
         u16 on = c == sel_car;
         ink = on ? WHITE : GREY;
-        at(x + on, GRID_Y - 2);
-        if (on) str(car_names[c]); else ch(car_names[c][0]);
+        at(x + on, GRID_Y - 2 - (on ? 0 : low)); str(on ? car_names[c] : car_codes[c]);        /* up and down, or they'd run together */
+        if (!on) low ^= 1;
         for (u16 r = 0; r < NCOURSES; r++) {
             const Best *b = &bests.best[c][r];
             u16 y = GRID_Y + r * 2;
@@ -213,7 +213,7 @@ static void nth(u16 p) {                         /* 3 letters */
 }
 
 static void hud(const Info *f) {
-    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "PACE", "MASS", "KNOK", "CARS", "AUTO" };
+    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "LAG ", "GAS ", "LIFT", "PACE", "MASS", "KNOK", "CARS", "AUTO" };
     /* tilted views are short of time: a quarter each frame in turn */
     static u16 turn;
     turn++;
@@ -231,7 +231,7 @@ static void hud(const Info *f) {
     }
     if (all || part == 2) {
         at(0, 3); num(f->speed, 3, ' '); str("KMH "); nth(f->place); ch(' ');
-        str(names[f->tun]); ch(' '); num(f->tunval[f->tun], 2, ' ');
+        str(names[f->tun]); ch(' '); num(f->tunval, 2, ' ');
     }
     if (all || part == 3) {
         at(18, 3); str(" SUB"); num(pct(f->ticks_sim + f->ticks_road + f->ticks_tilt + f->ticks_cars), 3, ' ');

@@ -67,6 +67,11 @@ work starts at the vblank interrupt (line 224), not at line 208.
   round to where it points, for about 15% of its speed. The roll doesn't turn the car itself
   (it used to, towards the road; Sean found that odd). `my_car` lifts it so its corners roll on the ground. In the air or
   rolling it can be 50m from the road before it's put back, not 24, and after a roll too until it's been near the road.
+- **Each car** has its own size, outline and pictures (`models` in `panels.h`, made from `CARS` in `art.py`) and its own
+  numbers (`cars` in `sub.c`). LAG, GAS and LIFT are the turbo and what the pedal does to its turning. Changing one of a
+  car's own settings while driving changes that car only, until the game is restarted. Its real length, width and axles
+  are used for contact, dirt and which wheels are on the grass. Cars too long for their 64 pixels when turned past
+  about 45 degrees shrink a little there, up to 10% (`car_size`).
 - **Rivals** (`rivals.h`): seven, each a distance round the course, a place across it and a speed that drops for
   bends. They start 120m apart (Sean: 80m made it obvious that one had gone and another come on) and queue rather than close up, so only the nearest is drawn. The ones near us move
   every step, the rest four steps at once in turn. `touch` treats both cars as boxes: they swap speed by weight
@@ -74,8 +79,8 @@ work starts at the vblank interrupt (line 224), not at line 208.
   hidden by a crest, to the nearest 8 pixels.
   A new rival stays hidden for a frame or two until its own picture is ready (`afford`), or the last one's would
   flash up in its place.
-- **Saving** (`save.h`): the sub CPU keeps the best race, best lap and medal for each car and course (room for 8 x
-  10), and writes them to the Mega CD's backup RAM on the finish line: 512 bytes, through the BIOS. The grid asks for
+- **Saving** (`save.h`): the sub CPU keeps the best race, best lap and medal for each car and course (room for 12 x
+  10), and writes them to the Mega CD's backup RAM on the finish line: 768 bytes, through the BIOS. The grid asks for
   them with `CMD_BESTS`. A checksum catches damage. We never format the backup RAM, as that would wipe other games'
   saves; the grid says if it can't save. Races where the autopilot was on aren't kept. Change `SAVE_VERSION`
   (`shared.h`) when old times stop meaning anything. In the emulator they're in `build/Genesis Plus GX/scd_E.brm`,
@@ -104,8 +109,9 @@ work starts at the vblank interrupt (line 224), not at line 208.
 | Word RAM 0x200000 (sub: 0x080000) | the frame (`Frame` in `shared.h`), under 5KB. Holds the main program while loading |
 | Word RAM +0x1800 / +0x5000 | the chip's line tables / the two car buffers |
 | Word RAM +0x6000 | the two shadow buffers |
-| Word RAM +0x8000 / +0xE000 | the car's panel pictures / their maps |
-| Word RAM +0x10000 | art, needed for loading and after the copying test. +0x20000 up is free (128KB) |
+| Word RAM +0x8000 | maps of the cars' panel pictures (15 of 32KB used) |
+| Word RAM +0x10000 | art, needed for loading and after the copying test. |
+| Word RAM +0x20000 | the cars' panel pictures, 94 of 128KB used by nine cars |
 | Sub CPU 0x6000 | boot program and file loader. The game starts at 0x10000, stack at 0x7FFF0 |
 | Main work RAM 0xFF8000 | main program and tables. 0xFF1000-0xFF7FFF is free |
 | VRAM 0x0000-0xA7FF | tiles (1,344; `gen_game.py` prints how many are used) |

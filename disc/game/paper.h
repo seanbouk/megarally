@@ -14,6 +14,13 @@
 typedef struct { s32 u, v; s16 w, h; u16 map; } Pic;           /* its middle, 1/2^19 texel; half its size, 1/256 texel; its map */
 typedef struct { s16 flip, y, z, vy, vz; Pic pic; } Panel;     /* full width: middle, 1/1024 m, and the way down it, 1/16384 */
 typedef struct { s16 x, y, z; Pic pic; } Side;
+typedef struct {
+    Panel across[8];
+    Side sides[4];
+    Pic tyres, shadow;
+    s16 wheel_x, wheel_z[2], tyres_z;                          /* wheel_z: rear, front */
+    s16 half_l, half_w, track, axle[2];                        /* for the handling, 1/128 m: half its length, width and track; rear and front axles */
+} Model;
 #include "panels.h"
 
 #define GA(r) (*(volatile u16 *)(0xFF8000 + (r)))
@@ -139,8 +146,8 @@ static inline __attribute__((always_inline)) u16 panel(const Pic *pic, Dir o, Di
 
 /* Angles: 65536 = a full turn. yaw: turned right, pitch: nose up, roll: right side down, all from the
    camera's direction; cam: how far down the camera looks. size: pixels a metre, 1/256 (4096 = 16).
-   dive: how much further the body pitches than its wheels; hang: wheels down from the body, 1/256 m. */
-typedef struct { u16 yaw, pitch, roll, cam, spin, steer; s16 size, dive, hang; } Pose;
+   model: which car. dive: how much further the body pitches than its wheels; hang: wheels down from the body, 1/256 m. */
+typedef struct { u16 yaw, pitch, roll, cam, spin, steer; s16 size, dive, hang; u16 model; } Pose;
 
 static void pitched(Axes *r, const Axes *m, u16 by) {
     *r = *m;
@@ -162,11 +169,12 @@ static __attribute__((noinline)) void draw_shadow(const Pose *p, u16 buf) {
     level(&g, p);
     buf_at = SHADEBUF + buf * 1024;
     clear_buf((u8 *)WR + buf_at + 1024, 1);
-    panel(&shadow, middle, texel(g.x), texel(minus(g.z)), PLAIN, 32);
+    panel(&models[p->model].shadow, middle, texel(g.x), texel(minus(g.z)), PLAIN, 32);
 }
 
 /* parts: 1 the body, 2 the side and wheels over it, 3 both. They can be in different frames, if the pose is the same. */
 static __attribute__((noinline)) void draw_car(const Pose *p, u16 buf, u16 parts) {
+    const Model *car = &models[p->model];
     Axes m, g, r;                                               /* the body; level; the wheels */
     level(&g, p);
     pitched(&r, &g, p->pitch);
@@ -179,12 +187,12 @@ static __attribute__((noinline)) void draw_car(const Pose *p, u16 buf, u16 parts
     clear_buf((u8 *)WR + buf_at + 2048, 2);
     /* the tyres seen end on, behind the body: the rear pair or the front pair */
     u16 back = r.z.z > 0;
-    panel(&tyres, at_middle(&r, TYRES_Y - hang, back ? -TYRES_Z : TYRES_Z), texel(back ? r.x : minus(r.x)), texel(minus(r.y)), PLAIN, 64);
+    panel(&car->tyres, at_middle(&r, TYRES_Y - hang, back ? -car->tyres_z : car->tyres_z), texel(back ? r.x : minus(r.x)), texel(minus(r.y)), PLAIN, 64);
 
     /* how much of the car's top and its end show; every full-width panel is a mixture */
     s16 top = hi(muls(m.x.x, m.y.y) - muls(m.x.y, m.y.x)), end = hi(muls(m.x.x, m.z.y) - muls(m.x.y, m.z.x));
     Dir along = texel(m.x), other = minus(along);
-    for (const Panel *q = across; q < across + sizeof across / sizeof *across; q++) {
+    for (const Panel *q = car->across; q < car->across + 8; q++) {
         s16 f = hi(muls(q->vy, top) + muls(q->vz, end));
         if (q->flip) f = -f;
         if (f < -130) continue;                                 /* well turned away: perspective can't bring it back */
@@ -198,11 +206,11 @@ static __attribute__((noinline)) void draw_car(const Pose *p, u16 buf, u16 parts
     /* the side that shows, and its wheels: in the car's own side view, right means forwards on its right side */
     s16 shows = hi(muls(m.y.x, m.z.y) - muls(m.y.y, m.z.x));
     u16 right = shows > 0, thin = shows < 500 && shows > -500;   /* thin: use a picture half as long, or it's too squashed */
-    const Side *s = &sides[right + 2 * thin];
+    const Side *s = &car->sides[right + 2 * thin];
     Dir fwd = right ? m.z : minus(m.z);
     if (thin) { fwd.x >>= 1; fwd.y >>= 1; fwd.z >>= 1; } else fwd = texel(fwd);
     if (!panel(&s->pic, at(&m, s->x, s->y, s->z), fwd, texel(minus(m.y)), CURVE, 64)) return;
-    s16 wx = right ? WHEEL_X : -WHEEL_X;
+    s16 wx = right ? car->wheel_x : -car->wheel_x;
     u16 spin = right ? p->spin : -p->spin;
     s16 c = cs(spin) >> 1, k = sn(spin) >> 1;                   /* the wheel's picture has twice the detail */
     for (u16 i = 0; i < 2; i++) {
@@ -211,7 +219,7 @@ static __attribute__((noinline)) void draw_car(const Pose *p, u16 buf, u16 parts
         if (!right) { a.x = -a.x; a.y = -a.y; }
         u.x = hi(muls(a.x, c) - muls(r.y.x, k)); u.y = hi(muls(a.y, c) - muls(r.y.y, k)); u.z = 0;
         v.x = -hi(muls(r.y.x, c) + muls(a.x, k)); v.y = -hi(muls(r.y.y, c) + muls(a.y, k)); v.z = 0;
-        panel(&wheel, at(&r, wx, WHEEL_Y - hang, i ? WHEEL_FRONT : WHEEL_REAR), u, v, WHEEL, 64);
+        panel(&wheel, at(&r, wx, WHEEL_Y - hang, car->wheel_z[i]), u, v, WHEEL, 64);
     }
 }
 

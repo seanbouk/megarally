@@ -11,7 +11,7 @@ The road plane is 512x512: four sets of 128 rows. Each row of a set is a road of
 """
 import math, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from art import swap, nearest, rgb, car_palettes, PAINT
+from art import swap, nearest, rgb, car_palettes, CARS
 OUT = sys.argv[1]
 os.makedirs(OUT, exist_ok=True)
 
@@ -312,5 +312,5 @@ h.write('static const u16 sectab[257] = {%s};\n' % ','.join(str(round(4096 * min
 h.write('static const u16 atantab[257] = {%s};\n' % ','.join(str(round(math.atan(i / 256) * 32768 / math.pi)) for i in range(257)))
 h.write('static const s16 rowtab[257] = {%s};\n' % ','.join(str(max(2, w) + 2 if w <= 44 else 127 if w == 256 else min(126, 46 + (w - 44) // 2)) for w in range(257)))
 h.close()
-open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s};\n'
-    % (len(COURSES), len(PAINT), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c for c in PAINT)))
+open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'
+    % (len(COURSES), len(CARS), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c.name for c in CARS), ','.join('"%s"' % c.code for c in CARS)))

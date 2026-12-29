@@ -32,7 +32,8 @@ Same toolchain as Ascent, already installed on Sean's machine. Everything builds
 - Driving: left/right steer, B go, A brake, C handbrake, Start back to the grid.
 - Settings, on a six-button pad: X next (up and X for the previous one), Y less, Z more. They are TURN, BODY, GRIP,
   KEEP, PUSH, GRAV, NOSE (how fast the nose drops in the air), WIDE (road width, metres), CAM (height, half
-  metres), HILL (quarters), TILT (quarter pixels a column), SIDE (roadside), ROLL, PACE (the rivals'
+  metres), HILL (quarters), TILT (quarter pixels a column), SIDE (roadside), ROLL, LAG, GAS, LIFT (each car's own, as
+  are TURN to PUSH, NOSE and MASS), PACE (the rivals'
   speed, in 32nds), MASS and KNOK (contact), CARS (1: no rivals) and AUTO. `val` in `sub.c` says what the handling ones do.
 - Grid, C: tests. PRINTED CAR (D-pad, A and B turn it over, C for two), TWO PLAYERS (you on the left,
   the autopilot on the right), COPYING SPEED.

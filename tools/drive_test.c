@@ -59,7 +59,7 @@ static void bend(double kmh, double to, int lift) {
     printf("  in at %3.0f %s, let go at %2.0f: nose ends at %3.0f, slides up to %2.0f degrees, slowest %3.0f, gripping again after %.1fs at %3.0f km/h, %2.0fm on and %2.0fm across\n",
            kmh, lift ? "braking" : "flat out", to, nose_at, slip, low, out / 50., KMH(total()), pz / 4096. - z0, px / 4096. - x0);
 }
-int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road, 3 stopping, grass and the air, 4 rolling over, 5 racing the rivals */
+int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road, 3 stopping, grass and the air, 4 rolling over, 5 racing the rivals, 6 comparing the cars */
     int part = n_args > 1 ? atoi(arg[1]) : 0, bad = 0;
     open_field = part == 0;
     if (part == 0) {
@@ -99,6 +99,27 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
         for (int i = 0; i < 60 && flying; i++) { step(0); if (i % 8 == 7) printf(" %d", nose - was); } printf("\n");
         return bad;
     }
+    if (part == 6) {
+        static const char *who_is[NCARS] = { "037", "S1", "METRO", "R5 TURBO", "RS2000", "M3", "190E", "CELICA", "SAAB 99" };
+        for (int c = 0; c < NCARS; c++) {
+            /* flat out in a straight line, on an open flat field */
+            int t100 = 0, n; open_field = 1; double top;
+            start(c); for (n = 1; n < 1500; n++) { step(P_B); if (!t100 && KMH(total()) >= 100) t100 = n; } top = KMH(total());
+            /* full lock from 80, power on and then lifting off: the most it points away from its travel, and how far round it gets in 1.5s */
+            double slip[2], round[2], left[2];
+            for (int lift = 0; lift < 2; lift++) {
+                start(c); for (n = 0; n < 1500 && KMH(total()) < 80; n++) step(P_B);
+                double most = 0, turned = 0; for (n = 0; n < 75; n++) { u16 h = heading; step((lift ? 0 : P_B) | P_RIGHT); turned += (s16)(heading - h) * 360. / 65536; double e = fabs(diff(heading * 360. / 65536 - way_now())); if (e > most) most = e; }
+                slip[lift] = most; round[lift] = turned; left[lift] = KMH(total());
+            }
+            open_field = 0;
+            double t[5]; int off = 0, rolls = 0;
+            for (int k = 0; k < 5; k++) { start(k << 4 | c); lap_started = 0; robot = 1; for (n = 0; !finished && n < 20000; n++) { int r = rolling; step(0); if (rolling && !r) rolls++; off += abs(lat) > edge; } t[k] = finished ? race / 50. : -1; robot = 0; }
+            printf("%-9s 0-100 %.1fs, top %3.0f | on power: turns %3.0f, slides %2.0f, %3.0f km/h | lifting: turns %3.0f, slides %2.0f, %3.0f | autopilot %.1f %.1f %.1f %.1f %.1f, off %.0fs, rolls %d\n",
+                who_is[c], t100 / 50., top, round[0], slip[0], left[0], round[1], slip[1], left[1], t[0], t[1], t[2], t[3], t[4], off / 50., rolls);
+        }
+        return 0;
+    }
     if (part == 5) {
         /* what each rival does over a race on its own, then the autopilot against them, then being bumped */
         for (int k = 0; k < 5; k++) {
@@ -122,7 +143,7 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
         }
         static const char *names[] = { "up the back at 40km/h more", "its left rear, going right", "its left front, going right" };
         for (int mass = 4; mass < 8; mass += 2) for (int t = 0; t < 3; t++) {
-            start(0); line_up(); val[T_MASS] = mass; Rival *r = &rivals[0];
+            start(0); line_up(); cars[car][T_MASS] = mass; Rival *r = &rivals[0];
             for (int n = 0; n < 200; n++) { step(0); vx = vz = 0; seg = 0; drive_rivals(); }
             seg = r->seg; const Seg *s = &co->seg[seg]; int ahead = t == 0 ? 520 : t == 1 ? 300 : -200, off = t == 0 ? 0 : -225;
             s16 a = sn(s->head), b = cs(s->head); int l = (r->side >> 5) + off, o = (r->on >> 5) - ahead;
@@ -134,13 +155,14 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
         }
         return 0;
     }
-    if (part == 4) {
+    if (part == 4) for (int c = n_args > 2 ? atoi(arg[2]) : 0, to = n_args > 2 ? c : NCARS - 1; c <= to; c++) {
+        printf("car %d\n", c); 
         /* from every other piece of the hilly courses, at three speeds: turn hard one way as it takes off */
         for (int k = 1; k < 5; k += 3) for (int dir = 0; dir < 2; dir++) {
             int lands = 0, rolls = 0, shown = 0, lost = 0;
-            start(k << 4);
-            for (int from = 0; from < co->n; from += 2) for (int hold = 15; hold <= 60; hold += 15) for (int go = 2400; go <= 3400; go += 500) {
-                start(k << 4); seg = from;
+            start(k << 4 | c);
+            for (int from = c & 1; from < co->n; from += 6) for (int hold = 15; hold <= 60; hold += 15) for (int go = 2400; go <= 3400; go += 500) {
+                start(k << 4 | c); seg = from;
                 px = co->seg[from].x << 5; pz = co->seg[from].z << 5; heading = yaw = co->seg[from].head;
                 high = floor_y = (s32)seg_y(&co->seg[from]) << 9; vx = muls(sn(heading), go) >> 10; vz = muls(cs(heading), go) >> 10; speed = go;
                 int left = hold, done = 0, up = 0;
@@ -161,8 +183,8 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
             }
             printf("course %d turning %s: %d landings, %d rolls, %d of them over 50m from the road and put back\n", k, dir ? "right" : "left", lands, rolls, lost);
         }
-        return bad;
     }
+    if (part == 4) return bad;
     if (part == 2) {                    /* drive off every course at speed, both sides, and watch it being put back */
         for (u16 k = 0; k < sizeof courses / sizeof *courses; k++) for (int side = 0; side < 2; side++) {
             start(k << 4); int back = 0, seen = 0; double worst = 0, ever = 0;

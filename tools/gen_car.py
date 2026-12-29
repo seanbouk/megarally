@@ -1,27 +1,26 @@
 #!/usr/bin/env python3
-"""The printed paper-craft car: one small picture per panel, for the Mega CD graphics chip.
+"""The printed paper-craft cars: one small picture per panel, for the Mega CD graphics chip.
 Placeholder art, standard library only; run by build.sh.
 
   python3 tools/gen_car.py OUTDIR
-    -> stamps.bin   the pictures as 32x32 stamps, loaded at Word RAM + 0x8000
-       maps.bin     one stamp map per picture (8x8 stamps, 128 bytes), at Word RAM + 0xE000
-       panels.h     where each panel sits on the car, for the sub CPU
+    -> stamps.bin   the pictures as 32x32 stamps, loaded at Word RAM + 0x20000
+       maps.bin     one stamp map per picture (8x8 stamps, 128 bytes), at Word RAM + 0x8000
+       panels.h     each car's size and where its panels sit, for the sub CPU
        car_sheet.ppm  all the pictures, to look at
 
-The car is a side profile pulled out to the car's width, so every panel but the sides runs the full
+Each car (art.py) is a side profile pulled out to the car's width, so every panel but the sides runs the full
 width. Model units: metres, x right, y up, z forwards. 16 texels a metre (32 for the wheels).
 Colours are 2-13 of the car's palette (the shadow is 15 of palette 3, the VDP's own), because 0 is see-through and the rival shares its palette with
 the timers, which use 1 and 15.
 """
 import math, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from art import car_palettes, swap
+from art import car_palettes, swap, CARS
 OUT = sys.argv[1]
 os.makedirs(OUT, exist_ok=True)
 BODY, SIDE, DARK, GLASS, TYRE, HUB, TAIL, PALE, SHADOW, LAMP, STR1, STR2 = range(2, 14)
-W, L, MID = .88, 1.95, .6          # half width, half length, height of the point the car turns about
-# the profile, clockwise from the bottom of the tail: tail, boot, rear window, roof, windscreen, bonnet, nose
-P = [(.2, -L), (.82, -L), (.82, -1.4), (1.25, -.85), (1.25, .1), (.75, .75), (.62, L), (.2, L)]
+MID = .6                           # height of the point the car turns about
+W = L = 0; P = []; CAR = None      # the car being drawn: see art.py
 DIGIT7 = ['11111', '00001', '00010', '00100', '01000', '01000', '01000']
 
 
@@ -64,30 +63,33 @@ def side(right):
                 c = not c
         return c
 
+    top, belt = CAR.height, max(P[2][0], P[5][0])
+    middle = (CAR.rear + CAR.front) / 2
+
     def g(tx, ty):
         z = tx / 16 - L
         if not right:
             z = -z
-        y = 1.25 - ty / 16
+        y = top - ty / 16
         e = .55 / 16
         if not any(inside(z + a, y + b) for a, b in ((0, 0), (e, 0), (-e, 0), (0, e), (0, -e))):
             return 0
-        if y > .84:                                                     # cabin: pillars and side windows
-            if y > 1.17:
+        if y > belt:                                                    # cabin: pillars and side windows
+            if y > top - .08:
                 return PALE
-            t = (1.17 - y) / .35
-            if -.80 - .42 * t < z < -.42 or -.32 < z < .04 + .5 * t:
+            back, fore = (P[i][1] + (P[j][1] - P[i][1]) * (y - P[i][0]) / (P[j][0] - P[i][0]) for i, j in ((2, 3), (5, 4)))
+            if y > belt + .04 and back + .14 < z < fore - .1 and abs(z - middle + .1) > .05:
                 return GLASS
             return BODY
-        if y > .76:
+        if y > belt - .08:
             return SIDE
-        nx = (z if right else -z) + .47                                 # race number on a pale door disc
+        nx = z - middle if right else middle - z                        # race number on a pale door disc
         if -.36 < nx < .30 and .34 < y:
-            c, r = int((nx + .19) * 16), int((.74 - y) * 16)
+            c, r = int((nx + .19) * 16), int((belt - .10 - y) * 16)
             if 0 <= c < 5 and 0 <= r < 7 and DIGIT7[r][c] == '1' and nx > -.19:
                 return TYRE
             return PALE
-        for wz in (-1.2, 1.25):                                         # wheel arches
+        for wz in (CAR.rear, CAR.front):                                       # wheel arches
             if math.hypot(z - wz, y - .3) < .40:
                 return SHADOW
         if .50 < y < .59 + .06 * (z + 2) / 4:
@@ -97,7 +99,7 @@ def side(right):
         if y < .28:
             return DARK
         return SIDE
-    return paint(math.ceil(2 * L * 16), math.ceil(1.05 * 16), g)
+    return paint(math.ceil(2 * L * 16), math.ceil((top - .2) * 16), g)
 
 
 def wheel():
@@ -116,38 +118,45 @@ def wheel():
 
 
 ln = lambda i: 16 * math.hypot(P[(i + 1) % 8][0] - P[i][0], P[(i + 1) % 8][1] - P[i][1])
-# full-width panels, drawn in this order, which is right from every angle: only the cabin can hide anything
-rows = [  # profile edge (from, to), picture
-    ('bonnet', 6, 5, across(ln(5), lambda x, v, y: stripes(x) or (TYRE if .55 < v < .72 and .45 < abs(x) < .7 else BODY))),
-    ('boot', 2, 1, across(ln(1), lambda x, v, y: stripes(x) or BODY)),
-    ('screen', 5, 4, across(ln(4), lambda x, v, y: PALE if v > .9 else BODY if abs(x) > W - .09 else GLASS)),
-    ('rearwin', 3, 2, across(ln(2), lambda x, v, y: BODY if abs(x) > W - .13 or v > .88 else GLASS)),
-    ('roof', 4, 3, across(ln(3), lambda x, v, y: stripes(x) or (DARK if v < .14 and abs(x) < .3 else PALE))),
-    ('nose', 6, 7, across(ln(6), lambda x, v, y: end(x, y, LAMP, True))),
-    ('tail', 1, 0, across(ln(0), lambda x, v, y: end(x, y, TAIL, False))),
-    ('under', 0, 7, across(2 * L * 16, lambda x, v, y: HUB if abs(x) < .09 and v < .7 else TYRE if abs(x) < .3 and .7 < v < .9
-                           else TYRE if abs(x) > W - .25 and (abs(v - .19) < .07 or abs(v - .82) < .07) else DARK)),
-]
-PAL = car_palettes()[0]
-mine = lambda name, img: swap('car-' + name, img, PAL, new_colours=False, slots=range(2, 14))[0]      # the picture in art/: docs/art.md
-stamps, maps, sheet = [b'\0' * 512], [], []
+
+
+def rows():      # full-width panels, drawn in this order, which is right from every angle: only the cabin can hide anything
+    axle = lambda v: min(abs(v - (z + L) / (2 * L)) for z in (CAR.rear, CAR.front)) < .07
+    return [  # profile edge (from, to), picture
+        ('bonnet', 6, 5, across(ln(5), lambda x, v, y: stripes(x) or (TYRE if .55 < v < .72 and .45 < abs(x) < .7 else BODY))),
+        ('boot', 2, 1, across(ln(1), lambda x, v, y: stripes(x) or BODY)),
+        ('screen', 5, 4, across(ln(4), lambda x, v, y: PALE if v > .9 else BODY if abs(x) > W - .09 else GLASS)),
+        ('rearwin', 3, 2, across(ln(2), lambda x, v, y: BODY if abs(x) > W - .13 or v > .88 else GLASS)),
+        ('roof', 4, 3, across(ln(3), lambda x, v, y: stripes(x) or (DARK if v < .14 and abs(x) < .3 else PALE))),
+        ('nose', 6, 7, across(ln(6), lambda x, v, y: end(x, y, LAMP, True))),
+        ('tail', 1, 0, across(ln(0), lambda x, v, y: end(x, y, TAIL, False))),
+        ('under', 0, 7, across(2 * L * 16, lambda x, v, y: HUB if abs(x) < .09 and v < .7 else TYRE if abs(x) < .3 and .7 < v < .9
+                               else TYRE if abs(x) > W - .25 and axle(v) else DARK)),
+    ]
+
+
+# Word RAM, from its start: maps at 0x8000, stamps from 0x20000. Stamps and maps that are the same are shared
+MAPS, STAMPS = 0x8000, 0x20000
+blank = b'\0' * 512
+stamps, maps, sheet = {blank: 0}, {}, []
 
 
 def add(img):
     """cut a picture into stamps (numbered down each column of cells) and make its map; it starts at (32, 32)"""
-    m = [0] * 64
+    m = [0] * 64                   # 0: the chip doesn't draw stamp 0
     sheet.append(img)
     for sy in range(0, len(img), 32):
         for sx in range(0, len(img[0]), 32):
             px = lambda x, y: img[sy + y][sx + x] if sy + y < len(img) and sx + x < len(img[0]) else 0
-            m[(1 + sy // 32) * 8 + 1 + sx // 32] = (0x8000 + len(stamps) * 512) // 128
-            stamps.append(b''.join(bytes(px(cx + x, cy + y) << 4 | px(cx + x + 1, cy + y) for y in range(8) for x in range(0, 8, 2))
-                                   for cx in range(0, 32, 8) for cy in range(0, 32, 8)))
-    maps.append(struct.pack('>64H', *m))
-    return (0xE000 + 128 * (len(maps) - 1)) >> 2
+            data = b''.join(bytes(px(cx + x, cy + y) << 4 | px(cx + x + 1, cy + y) for y in range(8) for x in range(0, 8, 2))
+                            for cx in range(0, 32, 8) for cy in range(0, 32, 8))
+            if data != blank:
+                m[(1 + sy // 32) * 8 + 1 + sx // 32] = (STAMPS + stamps.setdefault(data, len(stamps)) * 512) // 128
+    return (MAPS + 128 * maps.setdefault(struct.pack('>64H', *m), len(maps))) >> 2
 
 
 u = lambda m: round(m * 1024)      # model position: 1/1024 m
+cm = lambda m: round(m * 128)      # as the handling has it: 1/128 m
 
 
 def pic(img, w, h):
@@ -155,44 +164,50 @@ def pic(img, w, h):
     return '{ %d, %d, %d, %d, 0x%x }' % (round((33 + w / 2) * 2 ** 19), round((33 + h / 2) * 2 ** 19), round((w / 2 + 1) * 256), round((h / 2 + 1) * 256), add(img))
 
 
-FULL = 2 * W * 16
-o = ['/* made by tools/gen_car.py. Positions 1/1024 m, directions 1/16384 */']
-o.append('static const Panel across[] = {')
-for name, a, b, img in rows:
-    (y0, z0), (y1, z1) = P[a], P[b]
-    d = math.hypot(y1 - y0, z1 - z0)
-    # viewed from outside with the left edge at -x, or at +x where the panel faces the other way
-    o.append('    { %d, %d, %d, %d, %d, %s },  /* %s */' % (name == 'nose', u((y0 + y1) / 2 - MID), u((z0 + z1) / 2), round((y1 - y0) / d * 16384), round((z1 - z0) / d * 16384),
-                                                            pic(mine(name, img), FULL, d * 16), name))
-o.append('};')
-o.append('static const Side sides[4] = {  /* left, right, then both at half the length for seeing nearly end on */')
-left, right = mine('left', side(False)), mine('right', side(True))
-for half in (0, 1):
-    for s, img in ((-1, left), (1, right)):
-        if half:
-            img = [[0] + [row[x] or row[x + 1] for x in range(1, len(row) - 1, 2)] + [0] for row in img]
-        o.append('    { %d, %d, 0, %s },' % (u(s * W), u(1.25 - MID - 1.05 / 2), pic(img, L * 16 if half else 2 * L * 16, 1.05 * 16)))
-o.append('};')
-o.append('static const Pic wheel = %s;' % pic(mine('wheel', wheel()), 22, 22))
-o.append('#define WHEEL_X %d\n#define WHEEL_Y %d\n#define WHEEL_REAR %d\n#define WHEEL_FRONT %d' % (u(W + .02), u(.33 - MID), u(-1.2), u(1.25)))
-# the tyres seen end on, a separate panel so the body can move on its springs; the body covers their tops
 TYRE_H = .45
-o.append('static const Pic tyres = %s;' % pic(across(TYRE_H * 16, lambda x, v, y: TYRE if W - .27 < abs(x) < W - .02 else 0), FULL, TYRE_H * 16))
-o.append('#define TYRES_Y %d\n#define TYRES_Z %d' % (u(TYRE_H / 2 - MID), u(L - .05)))
-o.append('static const Pic shadow = %s;' % pic(across(2 * L * 16, lambda x, v, y: 15), FULL, 2 * L * 16))    # the colour that darkens what's behind it
+PALS = car_palettes()
+o = ['/* made by tools/gen_car.py. Positions 1/1024 m, directions 1/16384; the last line of each car 1/128 m */',
+     '#define NCARS %d' % len(CARS), 'static const Pic wheel = %s;' % pic(swap('car-wheel', wheel(), PALS[0], new_colours=False, slots=range(2, 14))[0], 22, 22),
+     '#define WHEEL_Y %d\n#define TYRES_Y %d' % (u(.33 - MID), u(TYRE_H / 2 - MID)), 'static const Model models[NCARS] = {']
+for CAR, pal in zip(CARS, PALS):
+    P, W, L = CAR.P, CAR.W, CAR.L
+    FULL = 2 * W * 16
+    tall = CAR.height - .2
+    mine = lambda name, img: swap('cars/%s/%s' % (CAR.folder, name), img, pal, new_colours=False, slots=range(2, 14))[0]      # the picture in art/: docs/art.md
+    o.append('{   { /* %s */' % CAR.name)
+    for name, a, b, img in rows():
+        (y0, z0), (y1, z1) = P[a], P[b]
+        d = math.hypot(y1 - y0, z1 - z0)
+        # viewed from outside with the left edge at -x, or at +x where the panel faces the other way
+        o.append('    { %d, %d, %d, %d, %d, %s },  /* %s */' % (name == 'nose', u((y0 + y1) / 2 - MID), u((z0 + z1) / 2), round((y1 - y0) / d * 16384), round((z1 - z0) / d * 16384),
+                                                                pic(mine(name, img), FULL, d * 16), name))
+    o.append('  }, {  /* left, right, then both at half the length for seeing nearly end on */')
+    left, right = mine('left', side(False)), mine('right', side(True))
+    for half in (0, 1):
+        for s, img in ((-1, left), (1, right)):
+            if half:
+                img = [[0] + [row[x] or (row[x + 1] if x + 1 < len(row) else 0) for x in range(1, len(row) - 1, 2)] + [0] for row in img]
+            o.append('    { %d, %d, 0, %s },' % (u(s * W), u(.2 + tall / 2 - MID), pic(img, L * 16 if half else 2 * L * 16, tall * 16)))
+    # the tyres seen end on are a separate panel so the body can move on its springs; the body covers their tops
+    o.append('  }, %s,' % pic(across(TYRE_H * 16, lambda x, v, y: TYRE if W - .27 < abs(x) < W - .02 else 0), FULL, TYRE_H * 16))
+    o.append('  %s,  /* shadow: the colour that darkens what is behind it */' % pic(across(2 * L * 16, lambda x, v, y: 15), FULL, 2 * L * 16))
+    o.append('  %d, { %d, %d }, %d,' % (u(W + .02), u(CAR.rear), u(CAR.front), u(L - .05)))
+    o.append('  %d, %d, %d, { %d, %d } },' % (cm(L), cm(W), cm(W - .08), cm(CAR.rear), cm(CAR.front)))
+o.append('};')
 open(OUT + '/panels.h', 'w').write('\n'.join(o) + '\n')
-s = b''.join(stamps)
-assert len(s) <= 0x6000 and len(maps) <= 64
+s, m = b''.join(stamps), b''.join(maps)
+assert len(s) <= 0x20000, "the cars' pictures are too big: %d of 131072 bytes" % len(s)
+assert len(m) <= 0x8000
 open(OUT + '/stamps.bin', 'wb').write(s)
-open(OUT + '/maps.bin', 'wb').write(b''.join(maps))
-print('car: %d pictures, %d stamps, %.1fKB' % (len(maps), len(stamps), len(s) / 1024))
+open(OUT + '/maps.bin', 'wb').write(m)
+print('cars: %d, %d pictures, %.1fKB of 128, maps %.1fKB of 32' % (len(CARS), len(maps), len(s) / 1024, len(m) / 1024))
 
 col = [(60, 60, 90)] * 2 + [(255, 255, 255), (220, 220, 220), (150, 150, 180), (40, 70, 110), (36, 36, 36), (180, 180, 180), (255, 40, 40),
                            (255, 255, 220), (20, 20, 20), (255, 255, 180), (230, 110, 0), (0, 130, 130), (0, 0, 0), (0, 0, 0)]
-w, h = 66 * 6, 70 * 3
+w, h = 76 * 14, 76 * (len(sheet) // 14 + 1)
 big = [[(60, 60, 90)] * w for _ in range(h)]
 for i, img in enumerate(sheet):
     for y, r in enumerate(img):
         for x, c in enumerate(r):
-            big[i // 6 * 66 + y][i % 6 * 66 + x] = col[c]
+            big[i // 14 * 76 + y][i % 14 * 76 + x] = col[c]
 open(OUT + '/car_sheet.ppm', 'wb').write(b'P6 %d %d 255\n' % (w, h) + bytes(v for r in big for p in r for v in p))

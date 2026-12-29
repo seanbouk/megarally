@@ -12,7 +12,7 @@ typedef unsigned int u32; typedef signed int s32;
 #define LAPS       3
 
 /* settings, changed with X (next; previous with up held), Y (less) and Z (more) */
-enum { T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_NOSE, T_WIDE, T_CAM, T_HILL, T_TILT, T_SIDE, T_ROLL, T_PACE, T_MASS, T_KNOK, T_CARS, T_AUTO, T_COUNT };
+enum { T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_NOSE, T_WIDE, T_CAM, T_HILL, T_TILT, T_SIDE, T_ROLL, T_LAG, T_GAS, T_LIFT, T_PACE, T_MASS, T_KNOK, T_CARS, T_AUTO, T_COUNT };
 
 #define PUFFS      8          /* bits of dirt in the air, for each player */
 #define CARBUF     0x5000     /* the two 64x64 car pictures, from the start of Word RAM */
@@ -37,10 +37,11 @@ typedef struct {
     u16 finished;
     u16 place, look;          /* 1-8, or 0 with no rivals; which of the other two liveries the rival in sight has */
     u16 record;               /* finished, with the best time yet */
-    u16 tun, tunval[T_COUNT];
+    u16 tun, tunval;          /* the setting being changed */
     u16 ticks_sim, ticks_road, ticks_tilt, ticks_cars;   /* sub CPU stopwatch, 30.72us each */
-    u16 ticks_chip, ticks_wait, jobs, pad[2 - (T_COUNT & 1)];        /* chip: first job to last; wait: time we stood waiting for it */
-} Info;                       /* a whole number of longs */
+    u16 ticks_chip, ticks_wait, jobs, pad[1];        /* chip: first job to last; wait: time we stood waiting for it */
+} Info;                       /* a whole number of longs: change pad to suit */
+_Static_assert(sizeof(Info) % 4 == 0, "pad Info to a whole number of longs");
 
 typedef struct {
     Info i;
@@ -51,10 +52,10 @@ typedef struct {
 
 /* the best results so far, as saved: see save.h. Change SAVE_VERSION if the courses change enough that old
    times mean nothing, or if this does: saved times start again */
-#define SAVE_CARS 8
+#define SAVE_CARS 12
 #define SAVE_COURSES 10
 #define SAVE_MAGIC 0x4D52
-#define SAVE_VERSION 1
+#define SAVE_VERSION 2
 typedef struct { u16 race, lap; u16 medal; } Best;               /* in 50ths of a second, 0 = none; medal: 1 gold, 2 silver, 3 bronze */
 typedef struct {
     u16 magic, version, sum, state;                              /* state: only for telling the main CPU */
@@ -63,8 +64,9 @@ typedef struct {
 #define SAVE_UNREADY 2         /* not formatted, or not in the usual way */
 #define SAVE_FULL 3            /* no room, or it couldn't be written */
     Best best[SAVE_CARS][SAVE_COURSES];
-    u16 spare[12];
+    u16 spare[20];
 } Saved;                       /* a whole number of 64-byte blocks */
+_Static_assert(sizeof(Saved) % 64 == 0, "pad Saved to whole blocks");
 
 /* main -> sub, in the command registers. Word 4 counts up when the others are ready: the sub CPU
    starts on the next frame then, before the main CPU has finished with Word RAM. */

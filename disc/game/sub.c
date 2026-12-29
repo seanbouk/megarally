@@ -47,6 +47,7 @@ static ME u16 flying, tipping;        /* tipping: how fast the nose is dropping,
 static ME u16 rolling, roll_way;      /* steps left of rolling over; the way it's travelling meanwhile */
 static ME u16 rolled;                  /* it has rolled, and hasn't been near the road since */
 static ME s16 roll_by, roll_sp;       /* how much it turns over each step, right side down; its speed, 1/4096 m per step */
+static ME s16 boost;             /* how far the turbo has come up, of 256 */
 static ME u16 lap, race, laptime, last, best, finished;
 #ifdef OPEN_FIELD
 static u16 open_field;
@@ -56,7 +57,7 @@ static u16 open_field;
 static u16 who, split_on, show;                  /* whose car the above is */
 static u16 tun = T_TURN;
 /* The car: a particle with a rudder. These are the numbers that make it feel as it does (settings while
-   C is held, so they can be tried live). One car for now; later, each car and surface gets its own.
+   driving, so they can be tried live). The first lot are each car's own; the rest are the same for all.
    TURN  how much it turns for each metre travelled: 12 is a 14m radius
    BODY  how quickly the body follows the wheels, 1/64 of the difference a step (inertia)
    GRIP  how quickly its travel comes round to where it points, 1/256 of the difference a step
@@ -65,14 +66,38 @@ static u16 tun = T_TURN;
    GRAV  gravity, the same (26 is real)
    NOSE  how front-heavy it is: how quickly the nose drops in the air
    WIDE  the road, in metres
+   LAG   how long the turbo takes to come up, in tenths of a second; 0: no turbo. It starts with half its push
+   GAS   what the throttle does to its turning, in sixteenths from 8: above, power swings the tail out (rear drive);
+         below, it runs wide (front drive)
+   LIFT  the same for lifting off: above 8 it tucks in or swings round
    ROLL  how fast it must be going sideways to roll when it lands hard, in 5km/h; 0: never
    PACE  how fast the rivals go, in 32nds
    MASS  our weight when we touch one, in eighths of both cars' together: 4 is the same, more is heavier
    KNOK  how much a knock turns a rival */
-/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL PACE MASS KNOK CARS AUTO */
-static u16 val[T_COUNT] =          { 12,   9,  15,   3,  32,  30,   3,  10,  12,   4,   5,   0,  12,  32,   4,   4,   2,   0 };
-static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30,  48,   7,   8,   2,   1 };
-static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  16,   1,   0,   1,   0 };
+#define OWN(t) (OWNED >> (t) & 1)       /* is this setting each car's own? */
+#define OWNED (1UL << T_TURN | 1UL << T_BODY | 1UL << T_GRIP | 1UL << T_KEEP | 1UL << T_PUSH | 1UL << T_NOSE | 1UL << T_ROLL | 1UL << T_LAG | 1UL << T_GAS | 1UL << T_LIFT | 1UL << T_MASS)
+static u16 cars[NCARS][T_COUNT] = {
+#define CAR(turn, body, grip, keep, push, nose, roll, lag, gas, lift, mass) { turn, body, grip, keep, push, 0, nose, 0, 0, 0, 0, 0, roll, lag, gas, lift, 0, mass, 0, 0, 0 }
+    /*   TURN BODY GRIP KEEP PUSH NOSE ROLL LAG GAS LIFT MASS */
+    CAR( 14,  12,  13,   4,  33,   1,  14,   0, 10,  13,   3 ),  /* 037: sharp, steered on the throttle, spins if you lift off in a slide */
+    CAR( 13,  13,  17,   4,  38,   5,  12,  12,  7,  11,   4 ),  /* S1: a big shove when the turbo wakes up; nervous */
+    CAR( 15,  16,  19,   4,  34,   1,   9,   0,  8,  10,   3 ),  /* METRO: changes direction fastest; tall, so it rolls easily */
+    CAR( 15,  14,  13,   3,  31,   1,  10,  10, 11,  11,   3 ),  /* R5 TURBO: a go-kart with lag; lively at both ends of the pedal */
+    CAR( 13,   9,  10,   5,  28,   3,  12,   0, 12,   8,   3 ),  /* RS2000: not much power, long easy slides */
+    CAR( 12,  12,  14,   4,  31,   2,  15,   0, 11,   9,   4 ),  /* M3: tidy and precise */
+    CAR( 10,   6,  11,   5,  31,   3,  17,   0, 10,   8,   5 ),  /* 190E: long and lazy; needs setting up early */
+    CAR( 12,   9,  16,   3,  32,   3,  14,   3,  8,   8,   5 ),  /* CELICA: the forgiving one: nearly the car Sean first liked */
+    CAR( 12,   8,  16,   3,  30,   5,  13,   9,  4,  13,   5 ),  /* SAAB 99: front drive: power runs wide, lifting tucks it in */
+};
+static u16 *my = cars[0];        /* the settings of the car being moved, and its body */
+static const Model *body = models;
+static void this_car(void) { my = cars[car]; body = &models[car]; }
+/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL LAG GAS LIFT PACE MASS KNOK CARS AUTO */
+static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,  32,   0,   4,   2,   0 };
+static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30, 40, 16,  16,  48,   7,   8,   2,   1 };
+static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  0,  0,   0,  16,   1,   0,   1,   0 };
+static __attribute__((noinline)) u16 *tuning(u16 t) { return OWN(t) ? &cars[car][t] : &val[t]; }
+static u16 next_car(u16 c) { return c == NCARS - 1 ? 0 : c + 1; }
 
 /* direction of (x, z): 0 is +z, positive to the right */
 static u16 direction(s16 x, s16 z) {
@@ -97,7 +122,7 @@ static void set_width(void) {
 
 static void clear_puffs(void);
 static __attribute__((noinline)) void start(u16 cmd) {
-    co = &courses[(cmd >> 4) & 15]; car = cmd & 15;
+    co = &courses[(cmd >> 4) & 15]; car = cmd & 15; this_car(); boost = 0;
     const Seg *s = co->seg;
     set_heights(); set_width(); clear_puffs();
     seg = 0; px = s->x << 5; pz = s->z << 5;
@@ -135,7 +160,7 @@ static void roll_over(s32 hit) {
     s16 wx = vx >> 4, wz = vz >> 4, sh = sn(heading), ch = cs(heading);
     s16 f = (muls(wx, sh) + muls(wz, ch)) >> 14, l = (muls(wx, ch) - muls(wz, sh)) >> 14;
     s16 af = f < 0 ? -f : f, al = l < 0 ? -l : l;
-    if (!val[T_ROLL] || hit < ROLL_HIT || al < (s16)mulu(val[T_ROLL], 114) || al < af - (af >> 3) - (af >> 5)) return;     /* 40 degrees at least */
+    if (!my[T_ROLL] || hit < ROLL_HIT || al < (s16)mulu(my[T_ROLL], 114) || al < af - (af >> 3) - (af >> 5)) return;     /* 40 degrees at least */
     rolling = ROLL_STEPS; roll_by = l > 0 ? 65536 / ROLL_STEPS : -65536 / ROLL_STEPS;
     roll_way = direction(wx, wz);
     roll_sp = af > al ? af + ((al * 3) >> 3) : al + ((af * 3) >> 3);
@@ -166,7 +191,7 @@ static void springs(s16 push) {
     } else {
         s16 up = (high - floor_y) >> 8;                          /* 1/256 m */
         if (up > 14) flying = 1;                                 /* less than 5cm isn't a jump */
-        if (flying && nose > -90) { tipping += val[T_NOSE]; nose -= tipping >> 4; }         /* the engine's at the front */
+        if (flying && nose > -90) { tipping += my[T_NOSE]; nose -= tipping >> 4; }         /* the engine's at the front */
         target = up > DROOP ? DROOP : up;
         push = 0;
     }
@@ -189,7 +214,6 @@ static ME u16 puff_at, puff_wheel, dirt;
 static u16 player(void);
 static void clear_puffs(void) { for (u16 i = 0; i < PUFFS; i++) puffs[player()][i].age = PUFF_LIFE; }
 static void throw_dirt(u16 amount, u16 off) {                    /* off: bit 0 left wheels on the grass, bit 1 right */
-    static const s16 along_car[4] = { -154, 160, -154, 160 };    /* rear, front... of the left then right side, in turn */
     Puff *p = puffs[player()];
     for (u16 i = 0; i < PUFFS; i++) if (p[i].age < PUFF_LIFE) p[i].age++;
     dirt += amount > 110 ? 110 : amount;
@@ -198,7 +222,7 @@ static void throw_dirt(u16 amount, u16 off) {                    /* off: bit 0 l
     dirt -= 220;
     u16 w = puff_wheel++ & 3, right = w == 1 || w == 2;          /* corner to corner */
     p += puff_at; puff_at = (puff_at + 1) & (PUFFS - 1);
-    s16 sh = sn(heading), ch = cs(heading), a = right ? 102 : -102, b = along_car[w];
+    s16 sh = sn(heading), ch = cs(heading), a = right ? body->track : -body->track, b = body->axle[w & 1];
     p->x = (px >> 5) + ((muls(ch, a) + muls(sh, b)) >> 14);
     p->z = (pz >> 5) + ((muls(ch, b) - muls(sh, a)) >> 14);
     p->y = ground; p->age = 0; p->kind = off >> right & 1;
@@ -233,17 +257,19 @@ static __attribute__((noinline)) void step(u16 pad) {
        the faster it goes. */
     s16 way = speed > -(sp >> 1) ? sp : -sp;                     /* backwards, it turns the other way */
     if (way > FULL) way = FULL + ((way - FULL) >> 2);
-    s16 aim = muls((s16)(muls(steer, way) >> 8), val[T_TURN]) >> 6;
+    s16 aim = muls((s16)(muls(steer, way) >> 8), my[T_TURN]) >> 6;
     if (stop && speed > 0) aim += aim >> 2;                      /* braking puts weight on the front wheels */
+    s16 pedal = sp < 300 || stop || hand ? 8 : go ? my[T_GAS] : my[T_LIFT];
+    aim += muls(aim, pedal - 8) >> 4;
     if (hand) aim += aim >> 1;                                   /* locked back wheels swing round */
     /* the wheels on each side can be on different ground */
-    s16 apart = muls(cs(heading - s->head), 102) >> 14;
+    s16 apart = muls(cs(heading - s->head), body->track) >> 14;
     s16 wl = lat - apart, wr = lat + apart;
     u16 off = open_field ? open_field >> 1 : (wl > edge || wl < -edge) | (wr > edge || wr < -edge) << 1;
     if (off == 1) aim -= sp >> 6;                                /* one side on the grass drags the car round to it */
     if (off == 2) aim += sp >> 6;
     u16 sides = (off & 1) + (off >> 1), churn = 0;
-    s16 lag = aim - turning, by = muls(lag, val[T_BODY]) >> 6;
+    s16 lag = aim - turning, by = muls(lag, my[T_BODY]) >> 6;
     turning += by ? by : lag > 0 ? 1 : lag < 0 ? -1 : 0;
     if (!rolling) heading += turning;
 
@@ -261,14 +287,21 @@ static __attribute__((noinline)) void step(u16 pad) {
         s16 side = ls < 0 ? -ls : ls, loose = side >> 4;
         if (loose > 128) loose = 128;
         static const u8 hold[3] = { 32, 22, 12 };                /* grass is slippery: grip with 0, 1 and 2 sides on it, of 32 */
-        s16 grip = muls(val[T_GRIP], 256 - loose) >> 4;
+        s16 grip = muls(my[T_GRIP], 256 - loose) >> 4;
         grip = muls(grip, hold[sides]) >> 5;
         if (hand) grip >>= 1;
+        if (pedal > 8) grip -= muls(grip, pedal - 8) >> 5;       /* the tail steps out */
         s16 bite = muls(ls, grip) >> 8;        /* 1/65536 */
         l -= bite;
-        if (sp > 160 && fs > 0) f += muls(divs(muls(side, bite < 0 ? -bite : bite), sp), val[T_KEEP]) >> 3;
+        if (sp > 160 && fs > 0) f += muls(divs(muls(side, bite < 0 ? -bite : bite), sp), my[T_KEEP]) >> 3;
 
-        if (go && !hand) f += mulu(val[T_PUSH], sides ? sides == 1 ? 8 : 7 : 10);
+        u16 power = mulu(my[T_PUSH], sides ? sides == 1 ? 8 : 7 : 10);
+        if (my[T_LAG]) {                                         /* the turbo: half the push until it comes up */
+            if (go && !hand) { boost += divu(256 + 4, mulu(my[T_LAG], 5)) + 1; if (boost > 256) boost = 256; }
+            else { boost -= 10; if (boost < 0) boost = 0; }
+            power = mulu(power, 256 + boost) >> 9;
+        }
+        if (go && !hand) f += power;
         if (hand) f -= fs > 64 ? 80 : fs < -64 ? -80 : 0;
         if (stop) {
             if (fs > 0 && sp > 100) {                            /* against the way it's going, not the way it points */
@@ -582,7 +615,16 @@ shadows:
     if (rival_now) inf.car[1].show = !has_car ? 0 : has_shade ? 1 : 2;
 }
 
-#define CAR_SIZE 3776          /* 14.75 pixels a metre at 16m, so it just fits its 64 pixels side on */
+#define CAR_SIZE 3776          /* 14.75 pixels a metre at 16m */
+/* The size to draw a car. A picture is 64 pixels wide, which holds 4.28m from corner to corner. The longer cars
+   don't quite fit when they're turned more than about 45 degrees, so they shrink a little there. */
+static s16 car_size(u16 model, u16 turned) {
+    s16 a = sn(turned), b = cs(turned);
+    if (a < 0) a = -a;
+    if (b < 0) b = -b;
+    u16 wide_as = (muls(a, models[model].half_l) + muls(b, models[model].half_w)) >> 13;        /* 1/128 m */
+    return wide_as > 548 ? divu(mulu(CAR_SIZE, 548), wide_as) : CAR_SIZE;
+}
 static s16 lean(void) { return tilt_set() ? muls(muls(bank_now >> 4, tilt_set()), 5) >> 1 : 0; }     /* the view's tilt, as an angle */
 static void my_car(u16 b, s16 x) {
     Pose *p = &pose[b];
@@ -597,7 +639,7 @@ static void my_car(u16 b, s16 x) {
         up = ((muls(so < 0 ? -so : so, 200) + (co_ < 0 ? muls(-co_, 189) : muls(co_, 141))) >> 14) - 141;      /* 1/16 pixel */
         p->roll += over;
     }
-    p->spin = spin; p->steer = steer * 20; p->size = CAR_SIZE; p->dive = dive; p->hang = hang;
+    p->spin = spin; p->steer = steer * 20; p->model = car; p->size = car_size(car, p->yaw); p->dive = dive; p->hang = hang;
     /* 16 pixels a metre at the car; its middle is 8 pixels above the ground */
     inf.car[b].x = x - 32;
     s16 y = HORIZON + ((slope * 3) >> 4) + cam * 8 + ((cam_y - ground) >> 3);
@@ -646,7 +688,7 @@ static void turntable(u16 pad, u16 hit) {
     if (pad & P_B) c += 400;
     for (u16 i = 0; i < 2; i++) {
         Pose *p = &pose[i];
-        p->yaw = i ? -a : a; p->pitch = b; p->roll = c; p->cam = 3700; p->spin += 1500; p->steer = 0; p->size = CAR_SIZE;
+        p->yaw = i ? -a : a; p->pitch = b; p->roll = c; p->cam = 3700; p->spin += 1500; p->steer = 0; p->model = i ? next_car(car) : car; p->size = car_size(p->model, p->yaw);
         inf.car[i].x = (show_cars == 1 ? 160 : i ? 224 : 96) - 32; inf.car[i].y = 90; inf.car[i].shade_y = 114;
         inf.car[i].show = i < show_cars;
     }
@@ -664,6 +706,7 @@ static void swap(void) {
     u16 *b = other;
     for (u16 *a = __player; a < __player_end; a++, b++) { u16 t = *a; *a = *b; *b = t; }
     who ^= 1;
+    this_car();
 }
 
 #include "save.h"
@@ -701,7 +744,7 @@ int main(void) {
             inf.puffs[0] = inf.puffs[1] = inf.near[0] = inf.near[1] = 0;
             if (split_on) {
                 swap(); start(cmd); lap_started = 0; robot = 1;
-                car = car == 2 ? 0 : car + 1;
+                car = next_car(car); this_car();
                 seg = 3; px = co->seg[3].x << 5; pz = co->seg[3].z << 5;
                 swap();
             }
@@ -710,8 +753,9 @@ int main(void) {
         if (show) turntable(pad, hit | (cmd & CMD_START));
         else if (hit & (P_X | P_Y | P_Z)) {                      /* settings */
             if (hit & P_X) tun = pad & P_UP ? tun ? tun - 1 : T_COUNT - 1 : tun + 1 == T_COUNT ? 0 : tun + 1;
-            if (hit & P_Z && val[tun] < valmax[tun]) val[tun]++;
-            if (hit & P_Y && val[tun] > valmin[tun]) val[tun]--;
+            u16 *v = tuning(tun);
+            if (hit & P_Z && *v < valmax[tun]) (*v)++;
+            if (hit & P_Y && *v > valmin[tun]) (*v)--;
             if (tun == T_HILL) set_heights();
             if (tun == T_WIDE) set_width();
         }
@@ -723,7 +767,7 @@ int main(void) {
         helped |= val[T_AUTO];
         if (f->finished && !kept && !split_on && !show) { kept = 1; if (!helped) f->record = keep_result(race, best, f->place); }
         f->tun = tun;
-        for (u16 i = 0; i < T_COUNT; i++) f->tunval[i] = val[i];
+        f->tunval = *tuning(tun);
         if (split_on) {                                          /* both cars move every frame; the halves are drawn in turn */
             swap();
             for (u16 i = n; i; i--) step(who ? 0 : pad);

@@ -198,7 +198,7 @@ should need three different techniques for the first three cars.
 - Agreed 29 December: silver for second, bronze for third. On contact both cars are pushed apart. Sean may want
   ours to act heavier, or rivals to turn more when knocked: the MASS and KNOK settings.
 - Built 29 December: best race, best lap and medal are saved for each car and course. On the grid only the chosen
-  car's column shows times; the others show just medals, so eight cars fit (Sean's idea).
+  car's column shows times; the others show just medals, so nine cars fit (Sean's idea).
 - Built 29 December: at the default PACE the leader's race takes 86s (FLAT RING, BANKS), 96s (CRESTS), 125s
   (ROADSIDE) and 135s (MIX). The autopilot comes 4th to 6th.
 

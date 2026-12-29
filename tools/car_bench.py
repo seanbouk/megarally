@@ -12,7 +12,7 @@ TOOL = os.path.expanduser('~/ascent-harness/bin/m68kcall')
 sym = {l.split()[2]: int(l.split()[0], 16) for l in open(W + 'sub.sym')}
 calls = []
 for i in range(120):
-    pose = [i * 65536 // 120, (i * 7919) % 1500, 0, 3735, i * 3000 & 0xFFFF, 0, 3776, (i * 311) % 900, (i * 13) % 56]
+    pose = [i * 65536 // 120, (i * 7919) % 1500, 0, 3735, i * 3000 & 0xFFFF, 0, 3776, (i * 311) % 900, (i * 13) % 56, i % 9]
     calls.append('0 @ff8003=02 @%x=0000 @%x=0003 @%x=0001 @%x=%s !cars_when_ready' % (
         sym['drawn'], sym['parts'], sym['shades'], sym['pose'], ''.join('%04x' % (v & 0xFFFF) for v in pose)))
 out = subprocess.run([TOOL, '--profile', '--load-addr', '0x10000', '--out', '%x:2' % sym['njobs'], '--out', '%x:%x' % (sym['jobs'], 11 * 14), '--out', '81800:a00', W + 'sub.bin', W + 'sub.sym', 'cars_when_ready'],

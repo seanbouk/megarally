@@ -35,14 +35,14 @@ for x in main:hot sub:sub_crt; do
   ${P}nm -n gen/$n.elf > gen/$n.sym
   echo "$n.bin: $(stat -c %s gen/$n.bin) bytes"
 done
-# GAME.BIN, loaded to Word RAM: the main program in the first 32KB (then reused for each frame's data),
-# the car's printed panels (they stay there for the graphics chip), then the art from 64KB
+# GAME.BIN, loaded to Word RAM: the main program in the first 32KB (then reused for each frame's data), the maps
+# of the cars' printed panels, the art from 64KB, then the panels' pictures from 128KB (they stay for the graphics chip)
 python3 - <<'PY'
 m = open('gen/main.bin', 'rb').read()
 assert len(m) <= 0x7000, 'main program too big'
 a = open('gen/art.bin', 'rb').read()
 assert len(a) <= 0x10000, 'art too big'
-g = m.ljust(0x8000, b'\0') + open('gen/stamps.bin', 'rb').read().ljust(0x6000, b'\0') + open('gen/maps.bin', 'rb').read().ljust(0x2000, b'\0') + a
+g = m.ljust(0x8000, b'\0') + open('gen/maps.bin', 'rb').read().ljust(0x8000, b'\0') + a.ljust(0x10000, b'\0') + open('gen/stamps.bin', 'rb').read()
 open('disc_root/GAME.BIN', 'wb').write(g)
 PY
 cp gen/sub.bin disc_root/SUB.BIN

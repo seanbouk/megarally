@@ -17,8 +17,9 @@ the next build draws the placeholder again. Changing the drawing code does nothi
 | `backdrop.png` | 512x512 | sky, mountains, far ground | 15 of its own |
 | `dirt.png` | 64x48 | what the wheels throw up: dirt, grass, snow down it; four ages across | the road's |
 | `medals.png` | 64x16 | the grid's gold, silver, bronze and none, 16x16 each; the top 11 rows line up with the text | 12 of its own |
-| `car-colours.png` | 12x3 | the paint: one row per car, one pixel per colour | |
-| `car-bonnet.png`, `-boot`, `-screen`, `-rearwin`, `-roof`, `-nose`, `-tail`, `-under`, `-left`, `-right`, `-wheel` | 31x9 to 65x65 | the panels, 16 pixels a metre (the wheel is 32) | the first row of `car-colours.png` |
+| `car-colours.png` | 12x9 | the paint: one row per car, one pixel per colour (colours 2-13) | |
+| `car-wheel.png` | 24x24 | every car's wheel, 32 pixels a metre | the first row of `car-colours.png` |
+| `cars/NAME/`: `bonnet`, `boot`, `screen`, `rearwin`, `roof`, `nose`, `tail`, `under`, `left`, `right` | varies | each car's panels, 16 pixels a metre. Sizes come from its outline in `tools/art.py`; if that changes, delete the folder | its row of `car-colours.png`. To repaint a car, change its row *and* its pictures: they're matched by colour |
 
 Not in `art/` yet: the lettering, the shadow, the tyres seen end on.
 
