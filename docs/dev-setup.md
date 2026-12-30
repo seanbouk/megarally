@@ -24,11 +24,9 @@ A disc carries one region's security code, and a console BIOS from another regio
 `REGION=US WORK=~/mr-us OUT=~/v-us bash tools/build.sh`, then `python tools/megasd.py ISO "Mega Rally (U)"`. We have no US BIOS, so
 the US disc has never been seen to boot. Sean's setup takes the European one. Until 30 December the header claimed all three regions with only the European code.
 
-**Not working yet (30 December).** Build 4's report, from the hardware: every file loads first time with no failed reads, and the sub CPU's game program
-starts, but the main CPU never gets Word RAM (its register stays at `2A02`: DMNA set, RET clear). So reading was never the problem; the grey and
-red screens were the game's own step 8 taken for an error. We set RET once and assumed it took. Sega's BIOS keeps setting it until it reads back,
-and from build 5 so do we, both ways, at boot and every frame. Why one write gets lost there isn't known. A Genesis Plus GX changed to lose two RET writes in
-three gives the same report with build 4, and build 5 plays normally on it. Waiting for Sean to try build 5.
+**It works (Sean, build 5, 30 December):** loading, the grid, races and saving. What had stopped builds 1-4 wasn't reading the disc: the sub CPU
+set RET once to give the main CPU Word RAM, and it didn't take. Now both CPUs keep setting their bit until it reads back (`docs/hardware.md`,
+"Handing over Word RAM"). Why one write gets lost there isn't known. Build 6 only makes the grid's border black, which build 5 left green.
 
 ### If it won't start
 The screen shows MEGA RALLY BUILD N, on one colour while loading. **Red with no writing means a disc from before build 3.**

@@ -129,6 +129,7 @@ static void page(void) {            /* a blank text page */
     VCTRL = 0x8004; VCTRL = 0x8134;
     VCTRL = 0x8F02; VCTRL = 0x8B03; VCTRL = 0x921C; VCTRL = 0x8C81;
     VCTRL32 = VRAM((u32)V_SPR); VDATA32 = 0; VDATA32 = 0;
+    VCTRL32 = CRAM(0); VDATA = 0;       /* the border: the loader and the courses leave their own colour in it */
     clear_window();
 }
 

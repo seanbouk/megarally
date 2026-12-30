@@ -20,7 +20,7 @@ hardware.
 ## State (30 December 2026)
 - Step 1 of the plan is built: `run.bat` boots to the arcade grid (9 cars x 8 test courses),
   with a driveable road, hills, tilt, roadside changes, race and lap timers, live settings and
-  an autopilot. They hold 50fps in Genesis Plus GX. Not yet working on hardware.
+  an autopilot. They hold 50fps in Genesis Plus GX.
 - `disc/game/` is the game: `sub.c` (car, road and tilt tables), `main.c` (grid, timers, VDP),
   `hot.s` (line interrupts), `road.s` (the road loop), `paper.h` (the printed car on the graphics
   chip), `rivals.h`, `save.h` (best times), `shared.h` (the frame passed between the CPUs). `tools/gen_game.py` makes the placeholder
@@ -37,8 +37,8 @@ hardware.
   for left and right wheels, and dirt from the wheels and rolling over are in and liked. Rivals, contact, finishing
   places, medals, saving and the medal grid are in and liked. Nine cars with their own size and handling are in (`docs/cars.md`;
   Sean: "feels fine", and is sitting on it). Surfaces (gravel, tarmac, snow) and a palette per course are in and liked.
-- On a Mega SD all the files load, but builds up to 4 stop there: Word RAM never reaches the main CPU. Build 5 keeps setting the
-  handover bits until they read back, waiting for Sean to try (`docs/dev-setup.md`, "Mega SD"). Raise `disc/version.txt` for every disc
+- It runs on Sean's Mega SD (build 5, 30 December: races and saving work, "all good"). Frame drops haven't been measured there.
+  See `docs/dev-setup.md`, "Mega SD". Raise `disc/version.txt` for every disc
   that goes on the card: the number is in the file names and on screen.
 
 ## Rules
