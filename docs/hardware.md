@@ -110,3 +110,7 @@ None are from hardware yet. Full write-up: `docs/lessons-from-ascent.md`.
   62 a span, 14 a pixel. Setup and memory traffic dominate small loops more than multiplies.
 - **The CD BIOS expects INT2 on the sub CPU every vblank:** the main CPU's vblank handler
   sets bit 0 of 0xA12000.
+
+## Handing over Word RAM
+Set DMNA (main) or RET (sub) **in a loop until it reads back set**, never once. Setting RET once did nothing on Sean's Mega SD (30 December),
+though the emulator always accepts it. The main CPU does it with interrupts off, so the sub CPU can't have given it back before we look.

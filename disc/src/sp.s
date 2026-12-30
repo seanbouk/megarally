@@ -110,8 +110,42 @@ GLABEL sp_main
   lea      0x80000, a3
   bsr      load
   SET_STEP 6
-  bset     #0, GA_REG_MEMMODE+1     /* Word RAM to the main CPU */
   move.w   #0x4C44, GA_REG_COMSTAT0 /* "LD": loaded */
+  /* Word RAM to the main CPU. On the Mega SD setting the bit once did nothing, so keep at it, in different ways,
+     until the main CPU says it has copied its program. If it took more than one go, say so (bit 8) */
+  move.w   GA_REG_MEMMODE, r_before
+  move.w   ticks, d6
+1:btst     #0, GA_REG_MEMMODE+1
+  bne      6f
+  addq.w   #1, r_gives
+  move.w   ticks, d0
+  sub.w    d6, d0
+  lsr.w    #5, d0                   /* about two thirds of a second each */
+  and.w    #3, d0
+  move.w   d0, r_giveway
+  beq      2f
+  subq.w   #1, d0
+  beq      3f
+  subq.w   #1, d0
+  beq      4f
+  bset     #2, GA_REG_MEMMODE+1     /* 3: into 1M mode and back */
+  bset     #0, GA_REG_MEMMODE+1
+  nop
+  bclr     #2, GA_REG_MEMMODE+1
+2:bset     #0, GA_REG_MEMMODE+1     /* 0: the usual way */
+  bra      5f
+3:move.w   #1, GA_REG_MEMMODE       /* 1: the whole register */
+  bra      5f
+4:bclr     #0, GA_REG_MEMMODE+1     /* 2: off, then on */
+  bset     #0, GA_REG_MEMMODE+1
+5:move.w   GA_REG_MEMMODE, r_after
+  cmp.w    #1, r_gives
+  bne      7f
+  move.w   r_after, r_after1
+  bra      6f
+7:or.w     #0x100, STEP
+6:cmp.w    #0x4F4B, GA_REG_COMCMD0  /* "OK" */
+  bne      1b
   jmp      0x10000
 
 name_sub:  .asciz "SUB.BIN;1"
@@ -352,7 +386,7 @@ ask_count: .space 4
 buffer:    .space 0x930
 bss_end:
 
-/* the report: seven words a line, shown as F-L by ip.s, which reads them straight from here */
+/* the report: seven words a line, shown as F-M by ip.s, which reads them straight from here */
 .set at, 0xF000
 .macro R name words
   .set \name, at
@@ -383,4 +417,10 @@ bss_end:
   R r_drive, 7                      /* K: the BIOS's drive status at the last failure */
   R r_copied, 2                     /* L: the header that came with the data, and the start of the buffer */
   R r_buffer, 5
-.set REPORT_WORDS, 49
+  R r_gives, 1                      /* M: giving Word RAM to the main CPU: goes, the last one's way; our side of the register */
+  R r_giveway, 1                    /*    before, after the first go, and after the last */
+  R r_before, 1
+  R r_after1, 1
+  R r_after, 1
+  R r_spare2, 2
+.set REPORT_WORDS, 56

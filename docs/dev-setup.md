@@ -24,10 +24,11 @@ A disc carries one region's security code, and a console BIOS from another regio
 `REGION=US WORK=~/mr-us OUT=~/v-us bash tools/build.sh`, then `python tools/megasd.py ISO "Mega Rally (U)"`. We have no US BIOS, so
 the US disc has never been seen to boot. Sean's setup takes the European one. Until 30 December the header claimed all three regions with only the European code.
 
-**Not working yet (30 December).** Builds 1 (bright red) and 3 (grey, no report) reached our main CPU code, but the sub CPU's step number was
-never one our loader writes, so it was probably stuck or dead before reading anything; "bright red = a read failed" was wrong. Suspects, both changed
-in build 4: Megadev's start-up waits for ever for the drive (ours no longer does), and its header gives the sub CPU's boot code as less than one
-sector long (`tools/build.sh` now makes it the usual 28KB). Neither is confirmed as the cause.
+**Not working yet (30 December).** Build 4's report, from the hardware: every file loads first time with no failed reads, and the sub CPU's game program
+starts, but the main CPU never gets Word RAM (its register stays at `2A02`: DMNA set, RET clear). So reading was never the problem; the grey and
+red screens were the game's own step 8 taken for an error. We set RET once and assumed it took. Sega's BIOS keeps setting it until it reads back,
+and from build 5 so do we, both ways, at boot and every frame. Why one write gets lost there isn't known. A Genesis Plus GX changed to lose two RET writes in
+three gives the same report with build 4, and build 5 plays normally on it. Waiting for Sean to try build 5.
 
 ### If it won't start
 The screen shows MEGA RALLY BUILD N, on one colour while loading. **Red with no writing means a disc from before build 3.**
@@ -62,8 +63,9 @@ sector, 7 file not found. Ways, added up: 1 one sector at a time, 2 copying by h
 | J | the first failure's cause, header, sector and way; vblanks at the last; the drive's status after we last started it |
 | K | the BIOS's drive status at the last failure |
 | L | the header that came with the data; the start of the buffer (`0143 4430 3031` for the volume sector) |
-| M | the sub CPU's memory from 0: the top of its stack is the first two words |
-| N-T | the last 49 words of its stack, for return addresses |
+| M | giving Word RAM to the main CPU: goes; the last one's way (0 set RET, 1 write the whole register, 2 off and on, 3 by way of 1M mode); the sub CPU's side of the register before, after the first go, and after the last |
+| N | the sub CPU's memory from 0: the top of its stack is the first two words |
+| O-T | the last 42 words of its stack, for return addresses |
 
 After that, a dark red screen saying THE GAME HAS STOPPED means a crash, or the sub CPU not answering for 8 seconds. KIND: 0 odd or bad address,
 1 illegal instruction, others in the order of the BIOS's jumps; for "not answering" it's the same as STEP. AT: where, to look up

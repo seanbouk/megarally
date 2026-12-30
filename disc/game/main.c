@@ -155,10 +155,20 @@ static void check_sub(u16 since) {
     if ((u16)(vblanks - since) > 400) stopped(2, SUBSTAT[1], 0);
 }
 
+/* To the sub CPU. Until it takes: on the Mega SD, setting the bit once wasn't always enough. No interrupts, or a quick
+   sub CPU could have given it back before we look, and we'd give it away again */
+static void give_wordram(void) {
+    u16 sr;
+    __asm__ volatile("move.w %%sr,%0\n move.w #0x2700,%%sr" : "=d"(sr));
+    do MEMMODE |= 2; while (!(MEMMODE & 2));
+    __asm__ volatile("move.w %0,%%sr" : : "d"(sr) : "cc");
+}
+
 static void get_bests(void) {       /* from the sub CPU, which looks after them */
     u16 since = vblanks;
+    while ((u16)(SUBSTAT[1] - 6) > 2) check_sub(since);       /* until it has started, and is watching COMCMD */
     COMCMD[0] = CMD_BESTS; COMCMD[4]++;
-    MEMMODE |= 2; while (!(MEMMODE & 2)) ;
+    give_wordram();
     while (!(MEMMODE & 1)) check_sub(since);
     copy_longs(&bests, WORDRAM, sizeof bests / 4);
 }
@@ -334,7 +344,7 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
     mode = 0; drops = 0; pad_hit = 0; busy = 0;
     last_v = vblanks;
     COMCMD[0] = CMD_START | kind | sel_course << 4 | sel_car; COMCMD[1] = COMCMD[2] = 0; COMCMD[3] = 1; COMCMD[4]++;
-    MEMMODE |= 2; while (!(MEMMODE & 2)) ;
+    give_wordram();
     for (;;) {
         u16 idle = idle_wait();                     /* to the next vblank */
         VCTRL = 0x8F02;
@@ -359,7 +369,7 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
                 if (info.car[c].fresh & 1) picture(WORDRAM + CARBUF + c * 2048, (CAR_TILE + c * 64) * 32, 1024);
                 if (info.car[c].fresh & 2) picture(WORDRAM + SHADEBUF + c * 1024, (SHADE_TILE + c * 32) * 32, 512);
             }
-            MEMMODE |= 2;                           /* hand Word RAM back */
+            give_wordram();                         /* hand Word RAM back */
             first = 0;
             if (mode != M_SPLIT) {
                 VCTRL = 0x8F04;                     /* registers first: writing one loses the address */

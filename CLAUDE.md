@@ -37,8 +37,8 @@ hardware.
   for left and right wheels, and dirt from the wheels and rolling over are in and liked. Rivals, contact, finishing
   places, medals, saving and the medal grid are in and liked. Nine cars with their own size and handling are in (`docs/cars.md`;
   Sean: "feels fine", and is sitting on it). Surfaces (gravel, tarmac, snow) and a palette per course are in and liked.
-- On a Mega SD it doesn't load yet: the main CPU's boot code runs, but the sub CPU seems to stop before reading anything. Build 4 has two
-  fixes and a report of both CPUs, waiting for Sean to try (`docs/dev-setup.md`, "Mega SD"). Raise `disc/version.txt` for every disc
+- On a Mega SD all the files load, but builds up to 4 stop there: Word RAM never reaches the main CPU. Build 5 keeps setting the
+  handover bits until they read back, waiting for Sean to try (`docs/dev-setup.md`, "Mega SD"). Raise `disc/version.txt` for every disc
   that goes on the card: the number is in the file names and on screen.
 
 ## Rules

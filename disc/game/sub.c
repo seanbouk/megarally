@@ -762,6 +762,10 @@ static void stats(Info *f) {
     f->finished = finished;
 }
 
+static void give_wordram(void) {                                 /* to the main CPU. Until it takes: see main.c's */
+    do MEMMODE |= 1; while (!(MEMMODE & 1));
+}
+
 int main(void) {
     Info *f = &inf;
     u16 token = COMCMD[4];
@@ -779,8 +783,7 @@ int main(void) {
         if (cmd & CMD_BESTS) {
             while (!(MEMMODE & 2)) ;
             *(Saved *)FR = saved;
-            MEMMODE |= 1;
-            while (MEMMODE & 2) ;
+            give_wordram();
             continue;
         }
         if (cmd & CMD_START) {
@@ -845,7 +848,6 @@ int main(void) {
         f->ticks_wait = lapse();
         f->ticks_chip = (chip_stopped - chip_t0) & 0xFFF; f->jobs = njobs;
         FR->i = *f;
-        MEMMODE |= 1;                                            /* give Word RAM back */
-        while (MEMMODE & 2) ;
+        give_wordram();                                            /* give Word RAM back */
     }
 }

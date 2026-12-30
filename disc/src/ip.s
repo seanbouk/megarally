@@ -29,10 +29,15 @@
 wait:
   tst.w    d4
   bne      1f
+  move.w   GA_REG_COMSTAT0+2, d0         /* not until the sub CPU has set the mode up */
+  and.w    #0xF000, d0
+  cmp.w    #0xA000, d0
+  bne      1f
+  btst     #GA_BIT_DMNA, GA_REG_MEMMODE+1     /* and don't ask if it already has it */
+  bne      2f
   bset     #GA_BIT_DMNA, GA_REG_MEMMODE+1
-  btst     #GA_BIT_DMNA, GA_REG_MEMMODE+1
-  beq      1f
-  moveq    #1, d4
+  bra      1f
+2:moveq    #1, d4
 1:move.w   GA_REG_COMSTAT0+2, d6         /* the sub CPU's step: 0xA001-0xA006; bit 8 if something has failed */
   cmp.w    d6, d3
   beq      3f
@@ -87,6 +92,7 @@ wait:
   move.w   #0x7000 / 4 - 1, d0
 1:move.l   (a0)+, (a1)+
   dbra     d0, 1b
+  move.w   #0x4F4B, GA_REG_COMCMD0       /* "OK": the sub CPU can start the game too */
   jmp      0xFFFF8000
 
 colours:   /* blue: the sub CPU hasn't started our code; purple: it has; orange: reading the file list; light blue: SUB.BIN;
@@ -169,17 +175,17 @@ report:
   lea      0x026000, a0                  /* E: our code's header: 4D41 494E... */
   moveq    #7, d0
   bsr      grab
-  lea      0x02F000, a0                  /* F-L: what sp.s wrote down */
-  moveq    #49, d0
+  lea      0x02F000, a0                  /* F-M: what sp.s wrote down */
+  moveq    #56, d0
   bsr      grab
-  lea      0x020000, a0                  /* M: start of its memory: the stack's top (2 words), where it starts */
+  lea      0x020000, a0                  /* N: start of its memory: the stack's top (2 words), where it starts */
   moveq    #7, d0
   bsr      grab
-  move.l   0x020000, d0                  /* N-T: the last 49 words of the stack: says where it's been */
+  move.l   0x020000, d0                  /* O-T: the last 42 words of the stack: says where it's been */
   and.l    #0x1FFFE, d0
-  add.l    #0x020000 - 98, d0
+  add.l    #0x020000 - 84, d0
   move.l   d0, a0
-  moveq    #49, d0
+  moveq    #42, d0
   bsr      grab
   lea      0x026000, a0                  /* A7: sum of the first 1KB of our code */
   moveq    #0, d1
@@ -210,9 +216,9 @@ report:
   dbra     d2, 3b
   dbra     d3, 2b
   add.l    #0x00800000, d5
-  cmp.w    #'E', d4                      /* a gap after E and L */
+  cmp.w    #'E', d4                      /* a gap after E and M */
   beq      4f
-  cmp.w    #'L', d4
+  cmp.w    #'M', d4
   bne      5f
 4:add.l    #0x00800000, d5
 5:  addq.w   #1, d4
