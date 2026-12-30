@@ -14,6 +14,7 @@ The road plane is 512x512: four sets of 128 rows. Each row of a set is a road of
 """
 import math, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import canopy
 from art import swap, nearest, rgb, car_palettes, course_palettes, CARS
 OUT = sys.argv[1]
 os.makedirs(OUT, exist_ok=True)
@@ -211,43 +212,26 @@ total = CAR_TILE + 128 + 8 + 1 + 64 + 48 + 16     # two cars, 8 black mask tiles
 print('tiles: road %d and %d, backdrop %d, total with cars %d of 1344' % (len(pictures[0][0].data), len(pictures[1][0].data), len(back.data), total))
 assert total <= 1344, 'too many different 8x8 tiles in the road and backdrop: %d over' % (total - 1344)
 
-# ---------------------------------------------------------------- the canopy, on the backdrop's plane: see roof.h
-# Eight sets of 48 rows. Each row has a gap in the trees, 4 pixels wider each side than the row above; the last of each set is all clear.
-# Sets 0-3 are a row of trees from its near side to its far one, 4-7 the same for the next row, standing between them.
-# Colours 11-15 only: the rest are the backdrop's. Both sides are the same, so half the picture is enough.
-DEEP, LEAF_D, LEAF, LEAF_L, LEAF_X = range(11, 16)
-roof_pal = back_pal[:11] + [md(0, 1, 1), md(0, 2, 1), md(1, 3, 1), md(2, 4, 1), md(4, 5, 1)]
+# ---------------------------------------------------------------- the trees over the road, on the backdrop's plane: see roof.h
+# The picture's made by tools/canopy.py, which also has its layout. Colours 11-15 only: the rest are the backdrop's.
+def plain_trees():                             # if it's missing: green balls
+    img = [[0] * 512 for _ in range(384)]
+    for w, h, gap, y0 in canopy.STRIPS:
+        for _, x, size in canopy.row_of_trees(0, w, gap):
+            for y in range(h):
+                for i in range(size):
+                    dx, dy = (i + .5) / size * 2 - 1, (y + .5) / h * 2 - 1
+                    if dx * dx + dy * dy < 1:
+                        img[y0 + y][256 + x + i] = max(11, min(15, int(13.5 - dy * 1.8 - dx * .7)))
+    return img
 
 
-def roof_px(s, row, x):                       # x: pixels from the middle
-    band, odd = s % 4, s // 4                  # band: 0 the near, low side of a row of trees, 3 its far side
-    w = row * 4
-    if row == 47:
-        return 0
-    P = 8 if w < 20 else 16 if w < 44 else 32 if w < 96 else 64            # a tree's width: from the gap's, as near things have both big
-    u = (x % P + .5) / P + odd / 2
-    c = (u % 1 - .5) * 2                       # -1 to 1 across the tree
-    size = (.72, .97, .92, .62)[band]          # round from above
-    lump = (hsh(int(u % 1 * min(P, 24)), s, P) % 100 / 100 - .5) * .3
-    edge = x - w - (P * (1 - size) / 3 if row else 0) - (hsh(row, s, 5) % 4 if w > 20 else 0)       # leafy, and in and out with the trees
-    if edge < 0:
-        return 0
-    if row and edge < max(1, P / 10):
-        return DEEP                            # looking down the side of the gap
-    if abs(c) > size + lump * .4:
-        return DEEP                            # between two trees
-    lit = (.12, .52, .86, .62)[band] - .55 * max(0, c * .8 + .1) - .25 * max(0, -c - .5) + lump            # the sun's up and to the left
-    if row and edge < P / 5:
-        lit -= .3
-    return LEAF_D if lit < .22 else LEAF if lit < .5 else LEAF_L if lit < .78 else LEAF_X
-
-
-half_img = [[roof_px(s, r, x) for x in range(256)] for s in range(8) for r in range(48)]
-roof_img, roof_pal = swap('canopy', [r[::-1] + r for r in half_img], roof_pal, slots=range(11, 16))
+roof_pal = back_pal[:11] + [md(0, 1, 1), md(0, 2, 1), md(1, 3, 1), md(3, 4, 1), md(5, 6, 2)]
+roof_img, roof_pal = swap('canopy', plain_trees(), roof_pal, slots=range(11, 16))
 ROOF_TILE = total
 roof = Tiles(ROOF_TILE)
 roof_rows = plane(roof_img, roof, 0xA000)      # palette 1, in front of the cars
-# the plane: canopy sets 4-7 at rows 0-191, the backdrop round its horizon at 192-319, then sets 0-3
+# the plane: canopy picture's lower half at rows 0-191, the backdrop round its horizon at 192-319, then its upper half
 sky_rows = struct.pack('>1024H', *(v | 0x8000 for v in struct.unpack('>1024H', back_map[24 * 128:40 * 128])))
 roof_art = roof_rows[24 * 128:] + sky_rows + roof_rows[:24 * 128] + roof.pack()
 print('canopy: %d tiles of %d, %.1fKB' % (len(roof.data), 1344 - total, len(roof_art) / 1024))
@@ -397,9 +381,9 @@ COURSES = [  # name, points, segments, height(t) in metres, bank strength, roads
 ]
 assert [c[0] for c in COURSES] == NAMES
 # the canopy: metres from the middle of the road to the trees, left and right, at points round the course (0-1). None: no trees
-CANOPY = {'FOREST': [(0, None), (.04, None), (.045, (11, 11)), (.10, (7, 7)), (.16, (6, 6)), (.20, (3, 3)), (.23, (1.8, 1.8)), (.25, (2, 2)), (.28, (6, 6)), (.33, (12, 7)),
-                     (.40, (7, 5)), (.45, (5, 5)), (.47, (5, 5)), (.475, None), (.53, None), (.535, (7, 7)), (.60, (4, 8)), (.66, (5, 4)), (.70, (2.2, 2.2)), (.76, (2.2, 2.2)),
-                     (.80, (7, 7)), (.86, (5, 5)), (.92, (9, 9)), (.95, (14, 14)), (.955, None), (1, None)]}
+CANOPY = {'FOREST': [(0, None), (.04, None), (.045, (8, 8)), (.10, (7, 7)), (.16, (6, 6)), (.20, (3.5, 3.5)), (.23, (2.4, 2.4)), (.25, (2.4, 2.4)), (.28, (6, 6)), (.33, (8, 7)),
+                     (.40, (7, 5)), (.45, (5, 5)), (.47, (5, 5)), (.475, None), (.53, None), (.535, (7, 7)), (.60, (4, 8)), (.66, (5, 4)), (.70, (2.5, 2.5)), (.76, (2.5, 2.5)),
+                     (.80, (7, 7)), (.86, (5, 5)), (.92, (8, 8)), (.95, (8, 8)), (.955, None), (1, None)]}
 
 
 def gaps(name, i, n):
@@ -431,7 +415,15 @@ h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d,{%d,%
 h.write('static const s16 sintab[1024] = {%s};\n' % ','.join(str(round(16384 * math.sin(i * math.pi / 512))) for i in range(1024)))
 h.write('static const u16 sectab[257] = {%s};\n' % ','.join(str(round(4096 * min(15.9, 1 / max(.01, math.cos(i * math.pi / 512))))) for i in range(257)))
 h.write('static const u16 atantab[257] = {%s};\n' % ','.join(str(round(math.atan(i / 256) * 32768 / math.pi)) for i in range(257)))
-h.write('static const u16 recip[512] = {%s};\n' % ','.join(str(round(65536 / max(i, 2))) for i in range(512)))
+h.write('#define CLEAR_ROW %d\n' % ((320 + canopy.CLEAR_ROW) % 512))
+px = lambda w: w * 256 / canopy.TREE           # pixels a metre when a tree's this wide, 8.8
+strips = []
+for k, (w, tall, gaps_) in enumerate(canopy.SIZES):
+    last = k + 1 == len(canopy.SIZES)
+    rows = [(g, (320 + y) % 512) for a, _, g, y in canopy.STRIPS if a == w]
+    most = [(rows[i][0] + rows[i + 1][0]) // 2 if i + 1 < len(rows) else 999 if last else rows[i][0] + 24 for i in range(len(rows))]
+    strips.append('{%d,%d,%d,%d,{%s}}' % (0 if last else round(px(math.sqrt(w * canopy.SIZES[k + 1][0]))), tall, w // 4, len(rows), ','.join('{%d,%d}' % (m * 16, r) for m, (_, r) in zip(most, rows))))
+open(OUT + '/strips.h', 'w').write('static const Strips strips[] = {%s};\n' % ','.join(strips))
 h.write('static const s16 rowtab[257] = {%s};\n' % ','.join(str(max(2, w) + 2 if w <= 44 else 127 if w == 256 else min(126, 46 + (w - 44) // 2)) for w in range(257)))
 h.close()
 open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const u8 course_picture[] = {%s}, course_roof[] = {%s};\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'

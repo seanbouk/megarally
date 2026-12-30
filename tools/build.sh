@@ -30,10 +30,9 @@ $CC -c game/sub.c -o gen/sub.o
 $CC -c game/sub_crt.s -o gen/sub_crt.o
 $CC -c game/road.s -o gen/road.o
 $CC -c game/road.s -Wa,--defsym,CANOPY=1 -o gen/road_roofed.o
-$CC -c game/roof.s -o gen/roof.o
 for x in main:hot sub:sub_crt; do
   n=${x%%:*}
-  ${P}ld -z noexecstack -T game/$n.ld -o gen/$n.elf gen/${x##*:}.o gen/$n.o $([ $n = sub ] && echo gen/road.o gen/road_roofed.o gen/roof.o)
+  ${P}ld -z noexecstack -T game/$n.ld -o gen/$n.elf gen/${x##*:}.o gen/$n.o $([ $n = sub ] && echo gen/road.o gen/road_roofed.o)
   ${P}objcopy -O binary gen/$n.elf gen/$n.bin
   ${P}nm -n gen/$n.elf > gen/$n.sym
   echo "$n.bin: $(stat -c %s gen/$n.bin) bytes"

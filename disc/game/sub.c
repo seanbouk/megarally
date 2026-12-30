@@ -6,6 +6,11 @@
 typedef struct { s32 x, z; s16 y, head; s8 bank; u8 side, gap[2]; } Seg;     /* one 4m piece of centreline; gap: to the canopy's edge, left and right, 1/4 m */
 typedef struct { const Seg *seg; u16 n; u8 surf[2], roof; } Course;      /* surf: what each of its looks is: GRAVEL...; roof: it has a canopy */
 enum { GRAVEL, TARMAC, SNOW };
+/* the canopy's picture: see roof.h. most: use it for gaps up to this, half, 1/16 pixel; from: the least pixels a metre for this size, 8.8;
+   shift: how far across every other row is */
+typedef struct { s16 most, row; } Strip;
+typedef struct { s16 from, tall, shift, n; Strip strip[3]; } Strips;
+#include "strips.h"
 #include "courses.h"
 
 #define FR        ((Frame *)0x080000)
@@ -105,7 +110,7 @@ static u16 *my = cars[0];        /* the settings of the car being moved, and its
 static const Model *body = models;
 static void this_car(void) { my = cars[car]; body = &models[car]; }
 /*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL LAG GAS LIFT TARM SNOW PULL PACE MASS KNOK ROOF GAP CARS AUTO */
-static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,   0,   0,   0,  32,   0,   4,  12,   8,   2,   0 };
+static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,   0,   0,   0,  32,   0,   4,  11,   8,   2,   0 };
 static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30, 40, 16,  16,  60,  60,  16,  48,   7,   8,  20,  20,   2,   1 };
 static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  0,  0,   0,   2,   2,   4,  16,   1,   0,   0,   2,   1,   0 };
 static __attribute__((noinline)) u16 *tuning(u16 t) { return OWN(t) ? &cars[car][t] : &val[t]; }

@@ -28,5 +28,5 @@ for r, c in enumerate(sorted(c for c in os.listdir('art/cars') if os.path.isdir(
         x += 330 if n in ('left', 'right') else 190
 put('road-tarmac', 20, 4860, 2)
 put('course-colours', 1100, 4860, 30, 'a row per course: road 1-15, backdrop 1-15; clear keeps the picture\'s own')
-put('canopy', 20, 5960, 2, 'eight sets of 48 rows; each row is one gap width')
+put('canopy', 20, 5960, 2, 'rows of trees, by size and gap; made by canopy.py')
 sheet.save('private/art-sheet.png')

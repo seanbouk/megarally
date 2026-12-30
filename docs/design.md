@@ -133,10 +133,10 @@ carry different verges, and the roadside can switch between drawn variants as th
 (Outrun swaps scenery sets along the course).
 
 ## Canopy / top layer
-**Built 30 December as FOREST, by a better way than the notes below:** each screen line picks its gap width, as the road does, so
-the gap really opens and closes in perspective and needn't be drawn into a scrolling map. See how-it-works.md, "The canopy". Measured
-(Genesis Plus GX, autopilot, about 1,500 frames): 4.2ms of sub CPU for its loop, about 4.5 in all, main CPU 39%; 2 dropped frames alone and 8 with rivals. Thrown
-about by hand, 129 in 1,100 (MIX: 143). The car's picture is redrawn about half as often to make room. So one big effect per course: canopy or tilt, not both.
+**Built 30 December as FOREST, not the way the notes below say.** First as treetops painted flat, which looked like a carpet; Sean asked for
+trees that counter the skew, and many more gaps. Now it's rows of upright trees (from Sean's pictures) with ground showing between and through them:
+how-it-works.md, "The canopy". Measured (Genesis Plus GX, autopilot, about 1,500 frames): about 2.4ms of sub CPU, main CPU 42%, no dropped frames alone or with
+rivals. No tilt on the same course.
 Open: what happens when the car goes into the trees. For now it disappears under them. Not tried: pines and buildings.
 
 The first ideas:
