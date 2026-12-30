@@ -286,7 +286,7 @@ should need three different techniques for the first three cars.
 - A distant hairpin can show as a small mound, because each line can only show one slice of road.
 - The road tiles are high priority so they cover the sky, which means cars must be high priority
   too. A canopy stage will need this rearranged, and so will shadow/highlight stages.
-- Not checked yet: anything on hardware, including colour dots and column scroll timing.
+- On a Mega SD (30 December) Sean saw nothing wrong in races. Colour dots, column scroll timing and frame drops have not been checked there specifically.
 
 ## Step 2 results (measured 27 December, Genesis Plus GX, PAL)
 **Copying into video memory, per frame:** 21,120 bytes from the vblank (line 224) to line 15, or
@@ -367,7 +367,7 @@ In a tilted corner with a rival, each car's picture changes about 12 to 25 times
   tarmac, and on snow 31-48 with four- or front-wheel drive, 49-75 with rear. Gravel is unchanged. A course has two looks at
   most, so two surfaces (Sean: fine, courses will be designed around it), and its own palette (Sean likes different maps to
   have different ones). Dropped frames in about 1,500 with rivals: 0, 2, 0, 1, 50, and 5, 2, 4 on the three new courses.
-  Sean: "the different surfaces feel tight. good work". First run on a Mega SD: a black screen, not solved yet (dev-setup.md, "Mega SD").
+  Sean: "the different surfaces feel tight. good work". It runs on his Mega SD too, after a fix to the start-up (dev-setup.md, "Mega SD").
 
 ## Where to start (agreed order, 27 December)
 Everything runs on a disc from the start, launched with `run.bat`.
