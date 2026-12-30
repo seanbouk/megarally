@@ -37,8 +37,8 @@ hardware.
   for left and right wheels, and dirt from the wheels and rolling over are in and liked. Rivals, contact, finishing
   places, medals, saving and the medal grid are in and liked. Nine cars with their own size and handling are in (`docs/cars.md`;
   Sean: "feels fine", and is sitting on it). Surfaces (gravel, tarmac, snow) and a palette per course are in and liked.
-- On a Mega SD the first try gave a black screen; cause not known. Boot colours and crash screens are in to find it
-  (`docs/dev-setup.md`, "Mega SD").
+- On a Mega SD it doesn't load yet: the boot code runs, but reading files failed with Megadev's loader. Our own loader and an
+  on-screen report are in, waiting for Sean to try (`docs/dev-setup.md`, "Mega SD").
 
 ## Rules
 - **Measure before believing.** In Ascent every speed estimate was 4-5x optimistic until it

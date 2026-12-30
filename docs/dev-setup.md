@@ -21,9 +21,10 @@ inside it, so renaming the files by hand breaks it. `python tools/megasd.py`, af
 
 A disc carries one region's security code, and a console BIOS from another region refuses it. For a US BIOS, build in WSL with
 `REGION=US WORK=~/mr-us OUT=~/v-us bash tools/build.sh`, then `python tools/megasd.py ISO "Mega Rally (U)"`. We have no US BIOS, so
-the US disc has never been seen to boot. Until 30 December the header claimed all three regions with only the European code.
+the US disc has never been seen to boot. Sean's setup takes the European one. Until 30 December the header claimed all three regions with only the European code.
 
-**First try (30 December): black screen on Sean's Mega SD, cause not known yet.** The disc now says how far it got.
+**Not working yet (30 December).** First try: black screen. Second, with colours: bright red, so the BIOS takes the disc and both
+CPUs run our code, but Megadev's file loader failed. We don't know why. `disc/src/sp.s` now has our own loader, not yet tried there.
 
 ### If it won't start
 The whole screen is one colour while loading:
@@ -36,9 +37,23 @@ The whole screen is one colour while loading:
 | light blue | reading SUB.BIN |
 | yellow | reading GAME.BIN (about 2 seconds in the emulator) |
 | green | loaded, starting |
-| red | a read failed and it's trying again |
+| dark red, "DISC READ PROBLEM" | a read has failed. It keeps trying, eight ways in turn; if one works, the report stays up 5 seconds and the game starts |
 
-After that, a dark red screen with text means a crash, or the sub CPU not answering for 8 seconds. KIND: 0 odd or bad address,
+The report, in hex. Causes: 1 no sector came, 2 the BIOS said it wasn't ready, 3 a later sector than ours, 4 no data, 5 the BIOS's
+copy failed, 6 not the disc's volume sector, 7 file not found. Ways, added up: 1 one sector at a time, 2 copying by hand, 4 not checking
+sector numbers.
+
+| Line | |
+|---|---|
+| A | goes that failed; the last one's cause; its way; sectors read; sector asked for |
+| B | how many failed from causes 1-5 |
+| C | causes 6, 7; sectors skipped as too early; CDC mode register; Word RAM register |
+| D | the header wanted (minutes, seconds, frames, mode), and got; the first failure's cause |
+| E | the first failure's header, sector and way; vblanks since starting |
+| F, G | the BIOS's drive status (7 words), then the header that came with the data |
+| H | the start of the buffer: `0143 4430 3031` for the volume sector |
+
+After that, a dark red screen saying THE GAME HAS STOPPED means a crash, or the sub CPU not answering for 8 seconds. KIND: 0 odd or bad address,
 1 illegal instruction, others in the order of the BIOS's jumps; for "not answering" it's the same as STEP. AT: where, to look up
 in `build/*.sym`. STEP: 5 sub program started, 6 graphics chip, 7 backup RAM, 8 running. MEMORY: the Word RAM register's low byte.
 
