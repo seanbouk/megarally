@@ -50,6 +50,8 @@ cp gen/sub.bin disc_root/SUB.BIN
 
 make "$@" LD_FLAGS=--defsym=SP_LENGTH=0x7000 all
 printf 6 | dd of=megarally.iso bs=1 seek=$((0x191)) conv=notrunc status=none     # the header: J, three-button pad; 6, six-button too
+# the size of the sub CPU's boot code: the whole 28KB, as is usual. Megadev gives the exact size, less than a sector
+printf '\0\0\160\0' | dd of=megarally.iso bs=1 seek=$((0x44)) conv=notrunc status=none
 mkdir -p "${OUT:=$ROOT/build}"
 cp megarally.iso gen/*.sym "$OUT/"
 printf 'FILE "megarally.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n' > "$OUT/megarally.cue"

@@ -24,9 +24,10 @@ A disc carries one region's security code, and a console BIOS from another regio
 `REGION=US WORK=~/mr-us OUT=~/v-us bash tools/build.sh`, then `python tools/megasd.py ISO "Mega Rally (U)"`. We have no US BIOS, so
 the US disc has never been seen to boot. Sean's setup takes the European one. Until 30 December the header claimed all three regions with only the European code.
 
-**Not working yet (30 December).** First try: black screen. Second, with colours: bright red, so the BIOS takes the disc and both
-CPUs run our code, but Megadev's file loader failed. We don't know why. `disc/src/sp.s` now has our own loader. Sean's try of it (build 2) also gave
-"red", but that may have been the old disc still running, so build 3 has its number on screen and in its file names, and no red.
+**Not working yet (30 December).** Builds 1 (bright red) and 3 (grey, no report) reached our main CPU code, but the sub CPU's step number was
+never one our loader writes, so it was probably stuck or dead before reading anything; "bright red = a read failed" was wrong. Suspects, both changed
+in build 4: Megadev's start-up waits for ever for the drive (ours no longer does), and its header gives the sub CPU's boot code as less than one
+sector long (`tools/build.sh` now makes it the usual 28KB). Neither is confirmed as the cause.
 
 ### If it won't start
 The screen shows MEGA RALLY BUILD N, on one colour while loading. **Red with no writing means a disc from before build 3.**
@@ -34,26 +35,35 @@ The screen shows MEGA RALLY BUILD N, on one colour while loading. **Red with no 
 | Colour | Doing |
 |---|---|
 | black, no change | our boot code never ran: the BIOS or cartridge didn't accept the disc |
-| blue | waiting for the sub CPU to start |
-| purple | reading the file list |
+| blue | the sub CPU hasn't started our code |
+| purple | it has, and is getting ready |
+| orange | reading the file list |
 | light blue | reading SUB.BIN |
 | yellow | reading GAME.BIN (about 2 seconds in the emulator) |
 | green | loaded, starting |
-| grey, "DISC READ PROBLEM" | a read has failed. It keeps trying, eight ways in turn; if one works, the report stays up 5 seconds and the game starts |
+| grey | a read failed or the sub CPU crashed |
 
-The report, in hex. Causes: 1 no sector came, 2 the BIOS said it wasn't ready, 3 a later sector than ours, 4 no data, 5 the BIOS's
-copy failed, 6 not the disc's volume sector, 7 file not found. Ways, added up: 1 one sector at a time, 2 copying by hand, 4 not checking
-sector numbers.
+"LOADING PROBLEM" and lines A-T, in hex, come up if anything fails or it takes over 6 seconds, and are read again every second. If loading works in the
+end, they stay 5 seconds and the game starts. The main CPU stops the sub CPU and reads its memory itself, so this works even if that is dead.
+
+Causes: 1 no sector came, 2 the BIOS said it wasn't ready, 3 a later sector than ours, 4 no data, 5 the BIOS's copy failed, 6 not the disc's volume
+sector, 7 file not found. Ways, added up: 1 one sector at a time, 2 copying by hand, 4 not checking sector numbers.
 
 | Line | |
 |---|---|
-| A | goes that failed; the last one's cause; its way; sectors read; sector asked for |
-| B | how many failed from causes 1-5 |
-| C | causes 6, 7; sectors skipped as too early; CDC mode register; Word RAM register |
-| D | the header wanted (minutes, seconds, frames, mode), and got; the first failure's cause |
-| E | the first failure's header, sector and way; vblanks since starting |
-| F, G | the BIOS's drive status (7 words), then the header that came with the data |
-| H | the start of the buffer: `0143 4430 3031` for the volume sector |
+| A | 0xA12000; Word RAM register; stopwatch; flags; vblanks (main); 1 if we could stop the sub CPU; sum of the first 1KB of its code at 0x6000 |
+| B, C | COMSTAT 0-6 (the second is the step, `A00n`, or `A10n` after a failure); COMCMD 0-6 |
+| D | the BIOS's drive status now, from 0x5E80 |
+| E | our sub CPU code's header: `4D41 494E 2020...` if it was loaded |
+| F | a crash on the sub CPU: which (2 is an illegal instruction), then the stack |
+| G | goes that failed; the last one's cause; its way; sectors read; sector asked for; vblanks (sub); times we started the drive |
+| H | how many failed from causes 1-7 |
+| I | sectors skipped as too early; CDC mode; Word RAM register; the header wanted (minutes, seconds, frames, mode), and got |
+| J | the first failure's cause, header, sector and way; vblanks at the last; the drive's status after we last started it |
+| K | the BIOS's drive status at the last failure |
+| L | the header that came with the data; the start of the buffer (`0143 4430 3031` for the volume sector) |
+| M | the sub CPU's memory from 0: the top of its stack is the first two words |
+| N-T | the last 49 words of its stack, for return addresses |
 
 After that, a dark red screen saying THE GAME HAS STOPPED means a crash, or the sub CPU not answering for 8 seconds. KIND: 0 odd or bad address,
 1 illegal instruction, others in the order of the BIOS's jumps; for "not answering" it's the same as STEP. AT: where, to look up

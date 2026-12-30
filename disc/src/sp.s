@@ -4,7 +4,7 @@
 
   The loader is ours. Megadev's works in emulators but failed on Sean's Mega SD (30 December), and couldn't say why.
   This one doesn't mind being given sectors from before the one it asked for, tries different ways of reading until one works,
-  and keeps a report of what went wrong for the main CPU to show (ip.s; docs/dev-setup.md, "If it won't start").
+  and keeps a report of what went wrong at 0xF000, which the main CPU reads for itself and shows (ip.s; docs/dev-setup.md, "If it won't start").
 */
 
 #include <macros.s>
@@ -15,12 +15,12 @@
 
 .section .text
 
-#define STEP GA_REG_COMSTAT0+2       /* for the main CPU to show: see ip.s */
+#define STEP GA_REG_COMSTAT0+2       /* for the main CPU to show: see ip.s. 0xA000 + how far we've got, so nobody else's number passes for ours */
 
 .macro SET_STEP n                    /* bit 8 stays: something has failed since we started */
   move.w   STEP, d0
   and.w    #0x100, d0
-  or.w     #\n, d0
+  or.w     #0xA000 + \n, d0
   move.w   d0, STEP
 .endm
 
@@ -37,45 +37,79 @@
 #define NOT_ISO    6
 #define NO_FILE    7
 
-GLABEL sp_init
+GLABEL sp_init                       /* nothing here may wait: the first loaders waited for the drive, and that may be what hung on the Mega SD */
+  move.w   #0xA001, STEP
   lea      bss_start, a0
   move.w   #(bss_end - bss_start) / 2 - 1, d0
 1:clr.w    (a0)+
   dbra     d0, 1b
-  bsr      start_drive
+  lea      report, a0
+  moveq    #REPORT_WORDS - 1, d0
+2:clr.w    (a0)+
+  dbra     d0, 2b
+  lea      0x5F40, a0                /* the BIOS's jumps for crashes */
+  lea      faults(pc), a1
+  moveq    #6, d0
+3:move.w   #0x4EF9, (a0)+
+  move.l   a1, (a0)+
+  addq.l   #4, a1
+  dbra     d0, 3b
   CLEAR_COMM_REGS
   /* 2M Word RAM mode, owned by us */
   andi.w   #~(GA_MASK_RETURN_2M | GA_MASK_WORDRAM_LAYOUT), GA_REG_MEMMODE
-  move.w   #1, reporting
+  move.w   #0xA002, STEP
   rts
 
-start_drive:
+faults:                              /* 1 address, bus or illegal, then in the BIOS's order. See sub_crt.s */
+.rept 7
+  bsr.w    fault
+.endr
+fault:
+  move.w   #0x2700, sr
+  move.l   (sp)+, d0
+  sub.l    #faults, d0
+  lsr.w    #2, d0
+  lea      r_fault, a0
+  move.w   d0, (a0)+
+  move.l   (sp)+, (a0)+              /* six words of what the CPU left on the stack */
+  move.l   (sp)+, (a0)+
+  move.l   (sp)+, (a0)+
+  or.w     #0x100, STEP
+1:bra      1b
+
+start_drive:                         /* the BIOS has already done this to boot us, so only when a read has failed. Gives up after 8 seconds */
+  addq.w   #1, r_starts
   lea      drv_init_tracklist(pc), a0
   BIOSCALL #BIOS_DRV_INIT
+  move.w   ticks, d6
 1:BIOSCALL #BIOS_CDB_STAT
+  move.w   (CDSTAT).w, r_started     /* 0xxx: ready */
   move.b   (CDSTAT).w, d0
   andi.b   #0xF0, d0
-  bne      1b
-  rts
+  beq      2f
+  move.w   ticks, d0
+  sub.w    d6, d0
+  cmp.w    #400, d0
+  bcs      1b
+2:rts
 
 drv_init_tracklist:
   .byte 1, 0xFF
 .align 2
 
 GLABEL sp_main
-  SET_STEP 1
+  SET_STEP 3
   bsr      find_root
-  SET_STEP 2
+  SET_STEP 4
   lea      name_sub(pc), a2
   lea      0x10000, a3
   bsr      load
-  SET_STEP 3
+  SET_STEP 5
   WAIT_2M
   lea      name_game(pc), a2
   lea      0x80000, a3
   bsr      load
-  SET_STEP 4
-  move.w   #0, reporting            /* those registers are the game's now */
+  SET_STEP 6
   bset     #0, GA_REG_MEMMODE+1     /* Word RAM to the main CPU */
   move.w   #0x4C44, GA_REG_COMSTAT0 /* "LD": loaded */
   jmp      0x10000
@@ -139,13 +173,15 @@ read_surely:                        /* d2 = first sector, d3 = how many, a3 = de
 1:rts
 
 next_way:
+  tst.w    r_starts                 /* the first thing to try is starting the drive, and the same way again */
+  beq      2f
   move.w   way, d0
   addq.w   #1, d0
   and.w    #7, d0
   move.w   d0, way
   bne      1f
-  movem.l  d2-d3/a2-a3, -(sp)
-  bsr      start_drive              /* tried them all: start the drive again */
+2:movem.l  d2-d3/a2-a3, -(sp)       /* or tried them all: start it again */
+  bsr      start_drive
   movem.l  (sp)+, d2-d3/a2-a3
 1:rts
 
@@ -272,7 +308,7 @@ bcd:                                /* d0.w, 0-99 */
   rts
 
 failed:                             /* d0 = what went wrong: note it */
-  or.w     #0x108, STEP
+  or.w     #0x100, STEP
   addq.w   #1, r_tries
   move.w   d0, r_cause
   lea      r_counts, a0
@@ -303,56 +339,48 @@ failed:                             /* d0 = what went wrong: note it */
   dbra     d0, 3b
   rts
 
-GLABEL sp_int2                      /* every vblank, from the BIOS: count it, and give the main CPU the line of the report it asks for */
+GLABEL sp_int2                      /* every vblank, from the BIOS */
   addq.w   #1, ticks
-  tst.w    reporting
-  beq      GLOBAL_user
-  movem.l  d0/a0-a1, -(sp)
-  move.w   GA_REG_COMCMD0, d0
-  and.w    #7, d0
-  move.w   d0, -(sp)
-  mulu     #10, d0
-  lea      report, a0
-  add.w    d0, a0
-  lea      GA_REG_COMSTAT0+6, a1
-  move.l   (a0)+, (a1)+
-  move.l   (a0)+, (a1)+
-  move.w   (a0)+, (a1)+
-  move.w   (sp)+, d0
-  or.w     #0x80, d0
-  move.w   d0, GA_REG_COMSTAT0+4
-  movem.l  (sp)+, d0/a0-a1
-GLOBAL_user:
 GLABEL sp_user
   rts
 
 .section .bss
 bss_start:
-ticks:     .space 2
-reporting: .space 2
 way:       .space 2
 ask_first: .space 4                 /* these two together: ROM_READN's */
 ask_count: .space 4
-report:                             /* 8 lines of 5 words, shown as A-H */
-r_tries:   .space 2                 /* A: goes that failed; the last one's cause and way; sectors read; sector asked for */
-r_cause:   .space 2
-r_way:     .space 2
-r_sectors: .space 2
-r_sector:  .space 2
-r_counts:  .space 14                /* B: how many of causes 1-5. C: of 6-7; */
-r_early:   .space 2                 /*    sectors from before ours; the CDC mode and Word RAM registers */
-r_cdcmode: .space 2
-r_memmode: .space 2
-r_want:    .space 4                 /* D: the header we wanted; the one CDCREAD gave; */
-r_got:     .space 4
-r_first:   .space 2                 /*    the first failure's cause. */
-r_fgot:    .space 4                 /* E: its header, sector and way; */
-r_fsector: .space 2
-r_fway:    .space 2
-r_spare:   .space 2                 /*    vblanks counted so far */
-r_drive:   .space 14                /* F, G: the BIOS's drive status (7 words); */
-r_copied:  .space 4                 /*    the header that came with the data; */
-r_spare2:  .space 2
-r_buffer:  .space 10                /* H: the start of the buffer */
 buffer:    .space 0x930
 bss_end:
+
+/* the report: seven words a line, shown as F-L by ip.s, which reads them straight from here */
+.set at, 0xF000
+.macro R name words
+  .set \name, at
+  .set at, at + 2 * \words
+.endm
+.set report, at
+  R r_fault, 1                      /* F: which crash (1-7), and what it left on the stack */
+  R r_frame, 6
+  R r_tries, 1                      /* G: goes that failed; the last one's cause and way; sectors read; sector asked for; */
+  R r_cause, 1
+  R r_way, 1
+  R r_sectors, 1
+  R r_sector, 1
+  R ticks, 1                        /*    vblanks counted; times we've started the drive */
+  R r_starts, 1
+  R r_counts, 7                     /* H: how many of causes 1-7 */
+  R r_early, 1                      /* I: sectors from before ours; the CDC mode and Word RAM registers; */
+  R r_cdcmode, 1
+  R r_memmode, 1
+  R r_want, 2                       /*    the header we wanted, and the one CDCREAD gave */
+  R r_got, 2
+  R r_first, 1                      /* J: the first failure's cause, header, sector and way; */
+  R r_fgot, 2
+  R r_fsector, 1
+  R r_fway, 1
+  R r_spare, 1                      /*    vblanks at the last failure; the drive's status after we last started it */
+  R r_started, 1
+  R r_drive, 7                      /* K: the BIOS's drive status at the last failure */
+  R r_copied, 2                     /* L: the header that came with the data, and the start of the buffer */
+  R r_buffer, 5
+.set REPORT_WORDS, 49
