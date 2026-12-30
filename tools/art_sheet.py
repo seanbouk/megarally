@@ -3,7 +3,7 @@ import os
 from PIL import Image, ImageDraw, ImageFont
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 F = lambda n: ImageFont.truetype('C:/Windows/Fonts/arial.ttf', n)
-W, H = 2240, 4860
+W, H = 2240, 5960
 sheet = Image.new('RGB', (W, H), (38, 38, 46)); d = ImageDraw.Draw(sheet)
 
 
@@ -21,9 +21,11 @@ put('car-colours', 20, 1130, 30, 'a row per car')
 put('dirt', 420, 1130, 6, 'dirt, grass, snow; oldest on the right')
 put('medals', 850, 1130, 8)
 put('car-wheel', 1400, 1130, 8)
-for r, c in enumerate(sorted(os.listdir('art/cars'))):
+for r, c in enumerate(sorted(c for c in os.listdir('art/cars') if os.path.isdir('art/cars/' + c))):
     x = 20
     for n in ('left', 'right', 'bonnet', 'boot', 'screen', 'rearwin', 'roof', 'nose', 'tail', 'under'):
         put('cars/%s/%s' % (c, n), x, 1520 + r * 370, 4)
         x += 330 if n in ('left', 'right') else 190
+put('road-tarmac', 20, 4860, 2)
+put('course-colours', 1100, 4860, 30, 'a row per course: road 1-15, backdrop 1-15; clear keeps the picture\'s own')
 sheet.save('private/art-sheet.png')
