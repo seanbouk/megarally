@@ -16,8 +16,8 @@ the next build draws the placeholder again. Changing the drawing code does nothi
 | `road.png` | 512x512 | the road and everything beside it | 15 of its own |
 | `road-tarmac.png` | 512x512 | the second road picture: the same gravel in the top half, tarmac in the bottom | 15 of its own |
 | `backdrop.png` | 512x512 | sky, mountains, far ground | 15 of its own |
-| `canopy.png` | 512x384 | FOREST's trees: 15 rows of trees standing up, largest first, each with a gap in the middle for the road. **Made from `trees/` by `python tools/canopy.py`**, which draws over it: change the trees or that file, or edit this and don't run it again. The layout, sizes and gaps are at the top of `canopy.py` | 11-15 of the backdrop's palette, 5 of its own |
-| `trees/*.png` | any | trees from above on white, or cut out (Sean's). `canopy.py` shades them as if standing up and turns their darkest parts see-through | any |
+| `canopy.png` | 512x384 | FOREST's treetops: 34 rows of overlapping crowns, furthest first, each with a gap in the middle for the road. **Made from `trees/` by `python tools/canopy.py`**, which draws over it: change the trees or that file, or edit this and don't run it again. The layout is at the top of `canopy.py`. 410 of 422 tiles are used, so there's little room for more detail | 11-15 of the backdrop's palette, 5 of its own |
+| `trees/*.png` | any | trees from above on white, or cut out (Sean's). `canopy.py` uses the first and third (by name), for the big and small trees: their leaves, on a rounded crown lit from above | any |
 | `course-colours.png` | 30x9 | each course's own palette, a row each in the grid's order: colours 1-15 of its road picture, then 1-15 of the backdrop. A clear pixel keeps the picture's colour. Save it as RGBA | |
 | `dirt.png` | 64x48 | what the wheels throw up: dirt, grass, snow down it; four ages across | the road's |
 | `medals.png` | 64x16 | the grid's gold, silver, bronze and none, 16x16 each; the top 11 rows line up with the text | 12 of its own |

@@ -2,40 +2,54 @@
 
   python tools/canopy.py          (Windows Python, needs Pillow and numpy) -> art/canopy.png
 
-Each strip is one row of trees standing up facing us, at one size, with a gap for the road in the middle. The game
-picks a strip for each row of trees along the course: the nearest size, then the nearest gap (roof.h).
+It's a carpet of treetops seen from a low angle. Each strip is one row of overlapping crowns, already drawn the way they look
+from the car (that's the reverse of the skew: a strip is never slanted, only stretched up and down), with a gap
+in the middle for the road. There's a strip for every 4 pixels of gap (8 for the nearest), and the trees grow with it. The game lays the strips
+one above the other, each covering the bottom of the one behind (roof.h).
 """
-# a tree's width in pixels, how tall it is, and half the gap in each strip of that size. Widths and gaps are multiples of 8, so the strips share
-# their tiles. The further ones are flatter, as less of each row shows above the one in front
-SIZES = [(80, 56, (64, 128)), (56, 40, (40, 88, 144)), (40, 24, (32, 72, 128)), (32, 16, (24, 64)), (24, 8, (16, 56)), (16, 5, (16, 40)), (8, 3, (16,))]
-TREE = 2.8                      # metres wide
-STRIPS = []                     # (tree, height, half gap, first row)
-_y = 0
-for _w, _h, _gaps in SIZES:
-    for _g in _gaps:
-        STRIPS.append((_w, _h, _g, _y))
-        _y += (_h + 7) // 8 * 8
+PITCH = .7                      # from one tree to the next, as a share of half the gap
+LAP = 1.35                      # how wide a tree is, as a share of that: over 1, so they overlap
+BIGGEST = 84                    # and the most the pitch can be, pixels
+STRIPS = []                     # (half the gap, how many rows, first row)
+_y, _w = 0, 8
+while _w <= 176:
+    _h = 4 if _w < 24 else 8 if _w < 72 else 12 if _w < 104 else 16
+    STRIPS.append((_w, _h, _y))
+    _y += _h
+    _w += 4 if _w < 104 else 8
 CLEAR_ROW = _y                  # from here down it's all clear
 assert CLEAR_ROW < 384, _y
+# the shade between crowns: 8x8 so it costs next to no tiles. '.' is see-through, 1-2 colours 11-12
+SHADE = ['2..12212', '1.212.12', '221.1222', '.122.221', '2.11.122', '122.221.', '.1221.12', '221.121.']
 
 
-def row_of_trees(n, w, gap):    # -> (which tree, left edge, width): from the gap outwards, with holes. Which: 0 or 1
-    big, small, hole = w, max(8, w * 3 // 4 // 8 * 8), max(8, w * 2 // 5 // 8 * 8)
-    lap = 8 if w > 24 else 0                                          # how far they overlap
+def row_of_trees(w):            # -> trees' width, and [(which: 0 big, 1 small, 2 where the sides meet; left edge, width)], the ones at the back first
+    p = min(BIGGEST, w * PITCH)
+    size = max(8, int(p * LAP / 8 + .5) * 8)
+    if size > 40:
+        size = int(size / 16 + .5) * 16
+    p = max(p, 8)
+    small = max(8, int(size * .8 / 8 + .5) * 8)
+    x0 = w - size // 5 // 4 * 4                                       # the first leans over the gap a little. The rest are on the 8-pixel grid, to share tiles
     out = []
-    for side in (1, -1):
-        x, i = gap, n + (side < 0)
-        while True:
-            which = i & 1
-            size = small if which else big
-            if x + size > 256:
-                which, size = 1, small
-            if x + size > 256:
-                break
-            out.append((which, x if side > 0 else -x - size, size))
-            x += size + (hole if i % 4 == 1 else -lap)
-            i += 1
-    return sorted(out)[::-1]                                          # the small ones first, behind
+    for k in range(int(260 / p) + 1):
+        x = x0 if k == 0 else int(round((x0 + k * p + (size - small) / 2 * (k % 2)) / 8)) * 8
+        wide = small if k % 2 else size
+        if x >= 256 - 8:
+            break
+        if x > 256 - wide // 2:                                       # where the two sides meet: a whole tree at the back, not a sliver
+            out.append((2, 256 - wide // 2, wide))
+            break
+        out.append((k % 2, x, wide))
+    return size, sorted(out, key=lambda t: -t[0])
+
+
+def share(w):                   # how much of a tree shows above the row in front
+    return round(min(.6, max(.36, .006 * row_of_trees(w)[0] / LAP / PITCH)) * 8) / 8
+
+
+def height(w):                  # and so the most lines a strip should be stretched over
+    return round(row_of_trees(w)[0] * share(w) * .95)
 
 
 if __name__ == '__main__':
@@ -44,53 +58,51 @@ if __name__ == '__main__':
     from PIL import Image
     os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     PAL = [(0, 36, 36), (0, 73, 36), (36, 109, 36), (109, 146, 36), (182, 219, 73)]        # colours 11-15
-    LEVELS = (.10, .32, .55, .80)                                     # shares of the tree darker than each step up
-    HOLES = .20                                                       # the darkest shade in a tree is see-through: this much of it
 
-    def cut(path):                                                    # a tree on white -> grey, how much of each pixel is tree
+    def cut(path):                                                    # a tree on white, or cut out -> grey, how much of each pixel is tree
         a = np.asarray(Image.open(path).convert('RGBA')).astype(float) / 255
         rgb, alpha = a[..., :3], a[..., 3]
-        white = np.clip((rgb.min(-1) - .5) / .2, 0, 1) if alpha.min() == 1 else 1 - alpha
-        return rgb @ (.35, .55, .1), 1 - white
-
-    trees = []
-    for f in sorted(os.listdir('art/trees')):
-        g, a = cut('art/trees/' + f)
-        ys, xs = np.where(a > .5)
+        tree = 1 - np.clip((rgb.min(-1) - .5) / .2, 0, 1) if alpha.min() == 1 else alpha
+        ys, xs = np.where(tree > .5)
         box = slice(ys.min(), ys.max() + 1), slice(xs.min(), xs.max() + 1)
-        trees.append((g[box], a[box]))
+        return (rgb @ (.35, .55, .1))[box], tree[box]
 
-    def draw(t, w, h):
-        g, a = trees[t]
+    trees = [cut('art/trees/' + f) for f in sorted(os.listdir('art/trees'))]
+
+    def crown(t, w, h, part, first):                                 # the top of a tree, in h rows
+        g, a = trees[t % len(trees)]
+        n = int(g.shape[0] * part); g, a = g[:n], a[:n]
         small = lambda m: np.asarray(Image.fromarray(m.astype('f4')).resize((w, h), Image.BOX))
-        cover = small(a); grey = small(g * a) / np.maximum(cover, .01)
-        size = lambda m, wh: Image.fromarray(m.astype('f4')).resize(wh, Image.BICUBIC)
-        blur = np.asarray(size(np.asarray(size(grey, (6, 4))), (w, h))) if w >= 24 else grey.mean()
-        grey = grey + (grey - blur) * .9                              # crisper leaves
+        cover = small(a); g = small(g * a) / np.maximum(cover, .01)
+        g = np.where(cover > .3, g, g[cover > .3].mean())
+        leaf = np.clip((g - g.mean()) / (g.std() + 1e-6), -2, 2)
         yy, xx = np.mgrid[0:h, 0:w]
-        dy, dx = (yy + .5) / h * 2 - 1, (xx + .5) / w * 2 - 1
-        round_ = np.sqrt(np.clip(1 - dx * dx - dy * dy, 0, 1))
-        grey = grey * .55 + .30 * (round_ * .45 - dy * .75 - dx * .25)         # a ball lit from above and the left, as it's standing up now
-        on = cover > .6
-        v = np.sort(grey[on]); at = lambda q: v[int(q * (len(v) - 1))]
-        out = np.digitize(grey, [at(q) for q in LEVELS]) + 11
-        if w > 16:                                                    # clumps, not specks, and not at the lit top
-            soft = np.asarray(size(np.asarray(size(small(g * a) / np.maximum(cover, .01), (max(4, w // 4), max(4, h // 4)))), (w, h)))
-            sv = np.sort(soft[on]); out[(soft < sv[int(HOLES * len(sv))]) & (yy > h * .2) & (grey < at(.6))] = 0
+        dx, dy = (xx + .5) / w * 2 - 1, (yy + .5) / h
+        clump = np.random.RandomState(t * 7 + 1).uniform(-1, 1, w // 4 + 2)
+        rag = np.interp(np.arange(w) / 4, np.arange(len(clump)), clump) if w > 12 else np.zeros(w)
+        dome = (1 - np.sqrt(np.clip(1 - dx * dx, 0, 1))) / 2 / part
+        on = dy > dome + (rag * .07 + .05 + leaf * .025) * (w > 12)   # leafy
+        if first:                                                     # by the road it curves back in underneath
+            on &= dx > -1 + np.clip(dy - .62, 0, 1) * 1.1 * (h > 4)
+        v = .97 + leaf * .13 + rag * .06 - np.clip(dy - dome * .8, 0, 1) * .92 - dx * .16      # lit from above and the left
+        out = np.digitize(v, [.22, .44, .68, .90]) + 11
         out[~on] = 0
-        for y in range(h):                                            # a dark rim underneath, so one tree stands off the next
-            for x in range(w):
-                if out[y, x] and y > h * .55 and (y + 1 == h or not on[y + 1, x]):
-                    out[y, x] = 11
         return out
 
     img = np.zeros((384, 512), 'u1')
-    for n, (w, h, gap, y0) in enumerate(STRIPS):
-        pair = (n % 2 * 2, n % 2 * 2 + 1) if w > 24 else (2, 3)
-        for which, x, size in row_of_trees(0, w, gap):
-            tall = h if not which else max(3, h * 3 // 4)
-            t = draw(pair[which] % len(trees), size, tall); on = img[y0 + h - tall:y0 + h, 256 + x:256 + x + size]
-            on[t > 0] = t[t > 0]
+    for w, h, y0 in STRIPS:
+        size, row = row_of_trees(w)
+        for y in range(h):
+            for x in range(int(w + size * (.62 - .32 * y / h)), 256):
+                c = SHADE[(y + y0) % 8][x % 8]
+                img[y0 + y, 256 + x] = 0 if c == '.' else 10 + int(c)
+        for n, (which, x, wide) in enumerate(row):
+            c = crown(which % 2 * 2, wide, max(1, int(h * .8 + .5)) if which else h, share(w), x < w)
+            for i in range(wide):
+                if 0 <= x + i < 256:
+                    col = img[y0 + h - len(c):y0 + h, 256 + x + i]
+                    col[c[:, i] > 0] = c[c[:, i] > 0, i]
+    img[:, :256] = img[:, :255:-1]                                    # both sides the same: tiles can be flipped
     im = Image.fromarray(img, 'P')
     back = Image.open('art/backdrop.png').getpalette()[:33]
     im.putpalette(back + [v for c in PAL for v in c]); im.save('art/canopy.png', transparency=0)

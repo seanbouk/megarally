@@ -38,7 +38,7 @@ hardware.
   places, medals, saving and the medal grid are in and liked. Nine cars with their own size and handling are in (`docs/cars.md`;
   Sean: "feels fine", and is sitting on it). Surfaces (gravel, tarmac, snow) and a palette per course are in and liked.
 - Step 5 (top layer) is started: FOREST has a tree canopy the car drives under (`roof.h`; how-it-works.md, "The canopy").
-  The second version, upright trees made from Sean's pictures (`tools/canopy.py`), is waiting for Sean's verdict. Pines and buildings are not started.
+  The third version, a carpet of overlapping treetops made from Sean's pictures (`tools/canopy.py`), is waiting for Sean's verdict. Pines and buildings are not started.
 - It runs on Sean's Mega SD (build 5, 30 December: races and saving work, "all good"). Frame drops haven't been measured there.
   See `docs/dev-setup.md`, "Mega SD". Raise `disc/version.txt` for every disc
   that goes on the card: the number is in the file names and on screen.

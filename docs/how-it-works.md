@@ -34,13 +34,17 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - The backdrop is plane A. The timers and the grid are on the window plane.
 
 ## The canopy (FOREST)
-- **Rows of trees standing up, facing us.** Every second piece of the course (8m) has a row of trees across it with a gap for the road. Plane A
-  holds 15 strips, each a row of trees at one of seven sizes with one of up to three gaps (`tools/canopy.py` has the layout). `roof.h` picks the nearest
-  strip for each row and never skews it. A row's top is where ROOF is above the ground there, and it shows down to the top of the row in front;
-  if there isn't room it's squashed by up to a third. Every other row is shifted a little, so they stand in each other's gaps.
+- **A carpet of treetops, with the skew reversed in the art.** Every piece of the course (4m) has a row of overlapping crowns across it, with a gap for the
+  road. Its top is where ROOF is above the ground there, and it goes down the screen to the top of the row in front. Far off, `road.s` skips
+  pieces, so rows are 8m and then 16m apart.
+- Plane A holds 34 strips, each a row of crowns drawn as they look from the car, one for every 4 pixels of gap (8 for the nearest). Trees grow
+  with the gap. `roof.h` picks the nearest strip for each row and stretches it up and down only, so nothing slants and the next strip is never far off.
+  A strip has a most it stretches (`most`), so the nearest row doesn't grow as it leaves the screen.
 - Each piece of the course says how far its trees are from the middle of the road, left and right (`gap` in `Seg`, quarter metres, 255 for none; `CANOPY`
-  in `gen_game.py`; about 2.4 to 8m). Too wide to see at that size, and the row is left out.
-- An earlier version painted the treetops flat, as the road is done (commit edb0256, "FOREST"). It looked like carpet, and cost twice as much.
+  in `gen_game.py`). Keep it about 3 to 6.5m: tree size goes with it. Some rows stand a little further back, so trees don't line up.
+- When the gap's too wide for a strip, or would come round the plane to the other side, the edge we can see is kept where it is.
+- Two earlier versions: treetops painted flat like the road (commit edb0256; looked like carpet), then separate upright trees at seven sizes with
+  few gap widths (f6c4ebc; whole rows jumped sideways when they changed strip).
 - `road_loop_roofed` is `road.s` built a second time so it also notes where each piece is (`spots`), for `roof.h`.
 - **Layers are swapped on these courses:** the canopy has priority everywhere (even its clear parts, which is what keeps the screen at full brightness)
   and the road, cars, shadows and dirt don't. So cars go under the trees. `load_road` changes over.

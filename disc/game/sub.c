@@ -6,10 +6,7 @@
 typedef struct { s32 x, z; s16 y, head; s8 bank; u8 side, gap[2]; } Seg;     /* one 4m piece of centreline; gap: to the canopy's edge, left and right, 1/4 m */
 typedef struct { const Seg *seg; u16 n; u8 surf[2], roof; } Course;      /* surf: what each of its looks is: GRAVEL...; roof: it has a canopy */
 enum { GRAVEL, TARMAC, SNOW };
-/* the canopy's picture: see roof.h. most: use it for gaps up to this, half, 1/16 pixel; from: the least pixels a metre for this size, 8.8;
-   shift: how far across every other row is */
-typedef struct { s16 most, row; } Strip;
-typedef struct { s16 from, tall, shift, n; Strip strip[3]; } Strips;
+typedef struct { s16 row, tall, most; } Strip;                 /* the canopy's picture, for each 4 pixels of gap (most: lines to stretch it over): see roof.h */
 #include "strips.h"
 #include "courses.h"
 

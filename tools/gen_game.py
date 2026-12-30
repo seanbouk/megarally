@@ -214,15 +214,15 @@ assert total <= 1344, 'too many different 8x8 tiles in the road and backdrop: %d
 
 # ---------------------------------------------------------------- the trees over the road, on the backdrop's plane: see roof.h
 # The picture's made by tools/canopy.py, which also has its layout. Colours 11-15 only: the rest are the backdrop's.
-def plain_trees():                             # if it's missing: green balls
+def plain_trees():                             # if it's missing: plain green humps
     img = [[0] * 512 for _ in range(384)]
-    for w, h, gap, y0 in canopy.STRIPS:
-        for _, x, size in canopy.row_of_trees(0, w, gap):
+    for w, h, y0 in canopy.STRIPS:
+        for which, x, size in canopy.row_of_trees(w)[1]:
             for y in range(h):
                 for i in range(size):
-                    dx, dy = (i + .5) / size * 2 - 1, (y + .5) / h * 2 - 1
-                    if dx * dx + dy * dy < 1:
-                        img[y0 + y][256 + x + i] = max(11, min(15, int(13.5 - dy * 1.8 - dx * .7)))
+                    d = (y + .5) / h - ((i + .5) / size * 2 - 1) ** 2 - which * .2
+                    if d > 0 and x + i < 256:
+                        img[y0 + y][256 + x + i] = img[y0 + y][255 - x - i] = max(11, 15 - int(d * 5))
     return img
 
 
@@ -381,9 +381,9 @@ COURSES = [  # name, points, segments, height(t) in metres, bank strength, roads
 ]
 assert [c[0] for c in COURSES] == NAMES
 # the canopy: metres from the middle of the road to the trees, left and right, at points round the course (0-1). None: no trees
-CANOPY = {'FOREST': [(0, None), (.04, None), (.045, (8, 8)), (.10, (7, 7)), (.16, (6, 6)), (.20, (3.5, 3.5)), (.23, (2.4, 2.4)), (.25, (2.4, 2.4)), (.28, (6, 6)), (.33, (8, 7)),
-                     (.40, (7, 5)), (.45, (5, 5)), (.47, (5, 5)), (.475, None), (.53, None), (.535, (7, 7)), (.60, (4, 8)), (.66, (5, 4)), (.70, (2.5, 2.5)), (.76, (2.5, 2.5)),
-                     (.80, (7, 7)), (.86, (5, 5)), (.92, (8, 8)), (.95, (8, 8)), (.955, None), (1, None)]}
+CANOPY = {'FOREST': [(0, None), (.04, None), (.045, (6, 6)), (.10, (5.5, 5.5)), (.16, (5, 5)), (.20, (4, 4)), (.23, (3.2, 3.2)), (.25, (3.2, 3.2)), (.28, (5, 5)), (.33, (6.5, 6)),
+                     (.40, (6, 5)), (.45, (5, 5)), (.47, (5, 5)), (.475, None), (.53, None), (.535, (6, 6)), (.60, (4, 6.5)), (.66, (5, 4)), (.70, (3.2, 3.2)), (.76, (3.2, 3.2)),
+                     (.80, (5.5, 5.5)), (.86, (4.5, 4.5)), (.92, (6, 6)), (.95, (6, 6)), (.955, None), (1, None)]}
 
 
 def gaps(name, i, n):
@@ -395,7 +395,7 @@ def gaps(name, i, n):
     if a[1] is None or b[1] is None:
         return 255, 255
     k = (t - a[0]) / (b[0] - a[0])
-    return tuple(min(254, max(5, round(4 * (a[1][j] + (b[1][j] - a[1][j]) * k) * (.88 + .24 * (hsh(i, j, 77) % 100) / 100)))) for j in (0, 1))
+    return tuple(min(254, max(5, round(4 * (a[1][j] + (b[1][j] - a[1][j]) * k) * (.96 + .08 * (hsh(i, j, 77) % 100) / 100)))) for j in (0, 1))
 
 
 h = open(OUT + '/courses.h', 'w')
@@ -416,14 +416,8 @@ h.write('static const s16 sintab[1024] = {%s};\n' % ','.join(str(round(16384 * m
 h.write('static const u16 sectab[257] = {%s};\n' % ','.join(str(round(4096 * min(15.9, 1 / max(.01, math.cos(i * math.pi / 512))))) for i in range(257)))
 h.write('static const u16 atantab[257] = {%s};\n' % ','.join(str(round(math.atan(i / 256) * 32768 / math.pi)) for i in range(257)))
 h.write('#define CLEAR_ROW %d\n' % ((320 + canopy.CLEAR_ROW) % 512))
-px = lambda w: w * 256 / canopy.TREE           # pixels a metre when a tree's this wide, 8.8
-strips = []
-for k, (w, tall, gaps_) in enumerate(canopy.SIZES):
-    last = k + 1 == len(canopy.SIZES)
-    rows = [(g, (320 + y) % 512) for a, _, g, y in canopy.STRIPS if a == w]
-    most = [(rows[i][0] + rows[i + 1][0]) // 2 if i + 1 < len(rows) else 999 if last else rows[i][0] + 24 for i in range(len(rows))]
-    strips.append('{%d,%d,%d,%d,{%s}}' % (0 if last else round(px(math.sqrt(w * canopy.SIZES[k + 1][0]))), tall, w // 4, len(rows), ','.join('{%d,%d}' % (m * 16, r) for m, (_, r) in zip(most, rows))))
-open(OUT + '/strips.h', 'w').write('static const Strips strips[] = {%s};\n' % ','.join(strips))
+nearest = [min(canopy.STRIPS, key=lambda s: abs(s[0] - w)) for w in range(0, canopy.STRIPS[-1][0] + 1, 4)]
+open(OUT + '/strips.h', 'w').write('#define NSTRIPS %d\nstatic const Strip strips[] = {%s};\n' % (len(nearest), ','.join('{%d,%d,%d}' % ((320 + y) % 512, h, canopy.height(w)) for w, h, y in nearest)))
 h.write('static const s16 rowtab[257] = {%s};\n' % ','.join(str(max(2, w) + 2 if w <= 44 else 127 if w == 256 else min(126, 46 + (w - 44) // 2)) for w in range(257)))
 h.close()
 open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const u8 course_picture[] = {%s}, course_roof[] = {%s};\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'
