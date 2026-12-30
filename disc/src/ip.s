@@ -1,7 +1,7 @@
 /*
   Boot, main CPU side (IP). Waits for the sub CPU to load GAME.BIN from the disc into Word RAM,
   copies the game's main program (its first 32KB at most) to work RAM at 0xFF8000 and jumps there.
-  The whole screen's colour says how far loading has got (docs/dev-setup.md, "If it won't start").
+  The screen shows the build number, and its colour says how far loading has got (docs/dev-setup.md, "If it won't start").
 */
 
 .section .text
@@ -19,6 +19,8 @@
   move.w   #0x8700, 0xC00004
   move.l   #vblank, EXVEC_LEVEL6
   ENABLE_INTERRUPTS
+
+  bsr      screen_on
 
   /* the BIOS leaves Word RAM with us: hand it over for loading, then wait for "loaded" */
 3:bset     #GA_BIT_DMNA, GA_REG_MEMMODE+1
@@ -39,7 +41,9 @@
   beq      4f
   tst.w    d7
   bne      4f
-  bsr      report_on
+  lea      title(pc), a0
+  move.l   #0x41840003, d0
+  bsr      print
   moveq    #1, d7
   moveq    #0, d5
 4:tst.w    d7
@@ -66,9 +70,10 @@
   dbra     d0, 1b
   jmp      0xFFFF8000
 
-colours:   /* blue: sub CPU not started; purple: reading the file list; light blue: SUB.BIN; yellow: GAME.BIN; green: done. Red: a read failed */
-  .word    0x800, 0x808, 0xEA0, 0x0EE, 0x0A0, 0x0A0, 0x0A0, 0x0A0
-  .word    0x008, 0x008, 0x008, 0x008, 0x008, 0x008, 0x008, 0x008
+colours:   /* blue: sub CPU not started; purple: reading the file list; light blue: SUB.BIN; yellow: GAME.BIN; green: done. Grey: a read failed.
+              No red: the discs before build 3 had it, so red means an old one is running */
+  .word    0x800, 0x808, 0xA60, 0x088, 0x080, 0x080, 0x080, 0x080
+  .word    0x444, 0x444, 0x444, 0x444, 0x444, 0x444, 0x444, 0x444
 
 vblank:
   bset     #GA_BIT_RAISE_INT2, GA_REG_RESET   /* the CD BIOS and the file loader need this */
@@ -76,7 +81,7 @@ vblank:
   rte
 ticks:     .word 0
 
-report_on:                               /* a plain text screen, with the BIOS's font at its ASCII codes */
+screen_on:                               /* a plain text screen, with the BIOS's font at its ASCII codes */
   lea      registers(pc), a0
   lea      0xC00004, a1
   moveq    #(registers_end - registers) / 2 - 1, d0
@@ -93,17 +98,23 @@ report_on:                               /* a plain text screen, with the BIOS's
   move.l   #0x44000000, d0
   move.l   #0x00011011, d1
   jsr      BIOS_LOAD_FONT
-  lea      title(pc), a0
-  move.l   #0x41840003, 0xC00004
+  lea      build(pc), a0
+  move.l   #0x40840003, d0
+  bsr      print
+  move.w   #0x8164, 0xC00004             /* display on */
+  rts
+
+print:                                   /* a0 = text, d0 = where, as a VDP command */
+  move.l   d0, 0xC00004
 3:moveq    #0, d0
   move.b   (a0)+, d0
   beq      4f
   move.w   d0, 0xC00000
   bra      3b
-4:move.w   #0x8164, 0xC00004             /* display on */
-  rts
+4:rts
 registers: .word 0x8004, 0x8230, 0x8300, 0x8407, 0x857E, 0x8B00, 0x8C81, 0x8D3E, 0x8F02, 0x9001, 0x9100, 0x9200
 registers_end:
+build:     .asciz "MEGA RALLY BUILD @BUILD@"          /* tools/build.sh puts in the number from disc/version.txt */
 title:     .asciz "DISC READ PROBLEM - PHOTO PLEASE"
 .align 2
 

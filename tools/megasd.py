@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Turn a disc image into a .bin and .cue with full 2352-byte sectors, in a folder of the same name, for a Mega SD.
-  python tools/megasd.py [ISO] [NAME]    after a build; build/megarally.iso and "Mega Rally (E)" unless you say.
+  python tools/megasd.py [ISO] [NAME]    after a build; build/megarally.iso and "Mega Rally N (E)" unless you say.
+N is the build number inside the image, from disc/version.txt. Raise it for every disc that goes on the card: it won't
+write a different disc under a number already used.
 Writes private/megasd/NAME/NAME.bin and .cue. Copy the folder into "Mega CD" on the card.
 Standard library only.
 """
-import os, struct, sys
+import os, re, struct, sys
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 ISO = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'build', 'megarally.iso')
-NAME = sys.argv[2] if len(sys.argv) > 2 else 'Mega Rally (E)'
+NAME = sys.argv[2] if len(sys.argv) > 2 else 'Mega Rally %s (E)' % re.search(rb'MEGA RALLY BUILD (\d+)', open(ISO, 'rb').read(65536)).group(1).decode()
 OUT = os.path.join(ROOT, 'private', 'megasd', NAME)
 
 edc_t, f_t, b_t = [], [0] * 256, [0] * 256          # the error detection and correction tables (ECMA-130)
@@ -53,9 +55,11 @@ def sector(n, data):
 
 iso = open(ISO, 'rb').read()
 iso += bytes(max(-len(iso) % 2048, 4500 * 2048 - len(iso)))       # a minute at least, as the real thing would be longer than our 4 seconds
+BIN = os.path.join(OUT, NAME + '.bin')
+image = b''.join(sector(n, iso[n * 2048:n * 2048 + 2048]) for n in range(len(iso) // 2048))
+if os.path.exists(BIN) and open(BIN, 'rb').read() != image:
+    sys.exit('%s exists and is a different disc: raise the number in disc/version.txt and build again' % BIN)
 os.makedirs(OUT, exist_ok=True)
-with open(os.path.join(OUT, NAME + '.bin'), 'wb') as f:
-    for n in range(len(iso) // 2048):
-        f.write(sector(n, iso[n * 2048:n * 2048 + 2048]))
+open(BIN, 'wb').write(image)
 open(os.path.join(OUT, NAME + '.cue'), 'w', newline='\r\n').write('FILE "%s.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n' % NAME)
 print('%s: %d sectors' % (os.path.abspath(OUT), len(iso) // 2048))

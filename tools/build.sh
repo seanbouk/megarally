@@ -17,6 +17,7 @@ fi
 rm -rf "$WORK"; mkdir -p "$WORK/gen" "$WORK/disc_root"
 cp -r "$ROOT/disc/." "$WORK/"
 cd "$WORK"
+sed -i "s/@BUILD@/$(tr -d '\r\n ' < version.txt)/" src/ip.s     # shown while loading, and in the Mega SD folder's name
 export ART="$ROOT/art"     # the pictures: docs/art.md
 python3 "$ROOT/tools/gen_game.py" gen
 python3 "$ROOT/tools/gen_car.py" gen

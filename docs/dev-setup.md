@@ -17,17 +17,19 @@ Same toolchain as Ascent, already installed on Sean's machine. Everything builds
 ## Mega SD
 A game is a folder in `Mega CD` on the card, holding a `.bin` and `.cue` with the folder's name. The `.cue` names the `.bin`
 inside it, so renaming the files by hand breaks it. `python tools/megasd.py`, after a build, writes the folder
-`private/megasd/Mega Rally (E)`: full 2352-byte sectors, padded to a minute.
+`private/megasd/Mega Rally N (E)`: full 2352-byte sectors, padded to a minute. N is the build number in
+`disc/version.txt`, also shown on screen while loading. Raise it for every disc that goes on the card, so there is no doubt which is running.
 
 A disc carries one region's security code, and a console BIOS from another region refuses it. For a US BIOS, build in WSL with
 `REGION=US WORK=~/mr-us OUT=~/v-us bash tools/build.sh`, then `python tools/megasd.py ISO "Mega Rally (U)"`. We have no US BIOS, so
 the US disc has never been seen to boot. Sean's setup takes the European one. Until 30 December the header claimed all three regions with only the European code.
 
 **Not working yet (30 December).** First try: black screen. Second, with colours: bright red, so the BIOS takes the disc and both
-CPUs run our code, but Megadev's file loader failed. We don't know why. `disc/src/sp.s` now has our own loader, not yet tried there.
+CPUs run our code, but Megadev's file loader failed. We don't know why. `disc/src/sp.s` now has our own loader. Sean's try of it (build 2) also gave
+"red", but that may have been the old disc still running, so build 3 has its number on screen and in its file names, and no red.
 
 ### If it won't start
-The whole screen is one colour while loading:
+The screen shows MEGA RALLY BUILD N, on one colour while loading. **Red with no writing means a disc from before build 3.**
 
 | Colour | Doing |
 |---|---|
@@ -37,7 +39,7 @@ The whole screen is one colour while loading:
 | light blue | reading SUB.BIN |
 | yellow | reading GAME.BIN (about 2 seconds in the emulator) |
 | green | loaded, starting |
-| dark red, "DISC READ PROBLEM" | a read has failed. It keeps trying, eight ways in turn; if one works, the report stays up 5 seconds and the game starts |
+| grey, "DISC READ PROBLEM" | a read has failed. It keeps trying, eight ways in turn; if one works, the report stays up 5 seconds and the game starts |
 
 The report, in hex. Causes: 1 no sector came, 2 the BIOS said it wasn't ready, 3 a later sector than ours, 4 no data, 5 the BIOS's
 copy failed, 6 not the disc's volume sector, 7 file not found. Ways, added up: 1 one sector at a time, 2 copying by hand, 4 not checking
