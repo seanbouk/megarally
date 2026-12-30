@@ -5,6 +5,9 @@
 #include <stdlib.h>
 #define OPEN_FIELD                 /* lets us switch off the course's edges */
 #define HAS_AIR
+static int force = -1, daring = 100;           /* the surface, or -1 for the course's own; how fast the autopilot goes, % */
+#define FORCE force
+#define DARING daring
 #define main sub_main
 #include "../disc/game/sub.c"
 #undef main
@@ -59,7 +62,7 @@ static void bend(double kmh, double to, int lift) {
     printf("  in at %3.0f %s, let go at %2.0f: nose ends at %3.0f, slides up to %2.0f degrees, slowest %3.0f, gripping again after %.1fs at %3.0f km/h, %2.0fm on and %2.0fm across\n",
            kmh, lift ? "braking" : "flat out", to, nose_at, slip, low, out / 50., KMH(total()), pz / 4096. - z0, px / 4096. - x0);
 }
-int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road, 3 stopping, grass and the air, 4 rolling over, 5 racing the rivals, 6 comparing the cars */
+int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road, 3 stopping, grass and the air, 4 rolling over, 5 racing the rivals, 6 comparing the cars, 7 the surfaces */
     int part = n_args > 1 ? atoi(arg[1]) : 0, bad = 0;
     open_field = part == 0;
     if (part == 0) {
@@ -120,6 +123,32 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
         }
         return 0;
     }
+    if (part == 7) {
+        /* every car on each surface: slides and stopping on an open field, then the best lap the autopilot can do at any daring */
+        static const char *who_is[NCARS] = { "037", "S1", "METRO", "R5 TURBO", "RS2000", "M3", "190E", "CELICA", "SAAB 99" }, *what[3] = { "gravel", "tarmac", "snow" };
+        int from = n_args > 2 ? atoi(arg[2]) : 0, to = n_args > 2 ? from : NCARS - 1;
+        for (int c = from; c <= to; c++) for (force = 0; force < 3; force++) {
+            static double took[3]; if (!force) took[0] = took[1] = took[2] = 0; int n, t100 = 0; open_field = 1; daring = 100;
+            start(c); for (n = 1; n < 1500; n++) { step(P_B); if (!t100 && KMH(total()) >= 100) t100 = n; } double top = KMH(total());
+            start(c); for (n = 0; n < 1500 && KMH(total()) < 80; n++) step(P_B);
+            double most = 0, z = way_now(), back = 0; u16 h = heading;
+            for (n = 0; n < 75; n++) { step(P_B | P_RIGHT); double e = fabs(diff(heading * 360. / 65536 - way_now())); if (e > most) most = e; }
+            double went = diff(way_now() - z), nose_at = (s16)(heading - h) * 360. / 65536;
+            for (n = 0; n < 250 && fabs(diff(heading * 360. / 65536 - way_now())) > 5; n++) step(P_B); back = n / 50.;
+            start(c); for (n = 0; n < 1500 && KMH(total()) < 100; n++) step(P_B); for (n = 0; n < 500 && speed > 40; n++) step(P_A); double stop_t = n / 50.;
+            open_field = 0; printf("%-9s %-6s 0-100 %4.1fs top %3.0f, stops %.1fs | full right 1.5s from 80: nose %4.0f travel %4.0f slides %2.0f, straight %.1fs after |", who_is[c], what[force], t100 / 50., top, stop_t, nose_at, went, most, back);
+            for (int k = 0; k < 4; k += 3) {
+                double quick = 999; int at = 0, wide_t = 0;
+                for (daring = 60; daring <= 340; daring += 10) {
+                    start(k << 4 | c); lap_started = 0; robot = 1; int off = 0; for (n = 0; !finished && n < 12000; n++) { step(0); off += abs(lat) > edge; }
+                    if (finished && off < 100 && race / 50. < quick) { quick = race / 50.; at = daring; wide_t = off; }
+                }
+                robot = 0; printf(" course %d best %.1fs at %d%%", k, quick, at); took[force] += quick;
+            }
+            printf(" | rivals %.0f\n", 32 * took[0] / took[force]);
+        }
+        return 0;
+    }
     if (part == 5) {
         /* what each rival does over a race on its own, then the autopilot against them, then being bumped */
         for (int k = 0; k < 5; k++) {
@@ -131,7 +160,7 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
             }
             printf("course %d: leader takes %.1fs, last %.1fs, closest together %.0fm\n", k, end[RIVALS - 1] / 50., end[0] / 50., close / 128.);
             for (int auto_pace = 0; auto_pace < 2; auto_pace++) {
-                start(k << 4); line_up(); lap_started = 0; robot = 1; val[T_PACE] = auto_pace ? 26 : 32; int n = 0, met = 0, touched = 0; double worst = 0; Rival *was = 0; char how[400] = "";
+                start(k << 4); line_up(); lap_started = 0; robot = 1; val[T_PACE] = auto_pace ? 26 : 32; set_surfaces(); int n = 0, met = 0, touched = 0; double worst = 0; Rival *was = 0; char how[400] = "";
                 for (; !finished && n < 20000; n++) {
                     int p = my_place; s32 a = vx, b = vz; step(0); a = vx; b = vz; drive_rivals();
                     double h = hypot(vx - a, vz - b) / 65536 * 50 * 3.6; if (h > .5) touched++; if (h > worst) worst = h;

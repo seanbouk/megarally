@@ -162,3 +162,27 @@ def car_palettes():
         os.makedirs(ART, exist_ok=True)
         write_colours(path, pals)
     return pals
+
+
+def course_palettes(courses):
+    """art/course-colours.png: a row for each course, 30 wide: colours 1-15 of its road picture, then of the backdrop.
+    A clear pixel keeps the picture's own colour. courses: (name, road palette, backdrop palette, {column + 1: colour} to start from)"""
+    path = os.path.join(ART, 'course-colours.png')
+    if ART and os.path.exists(path):
+        rows, own = read_png(path)
+        if own:
+            rows = [[own[v] + (255 if v else 0,) for v in r] for r in rows]
+        if (len(rows[0]), len(rows)) != (30, len(courses)):
+            sys.exit('art/course-colours.png has to be 30x%d' % len(courses))
+    else:
+        rows = [[rgb(new[i + 1]) + (255,) if i + 1 in new else (0, 0, 0, 0) for i in range(30)] for _, _, _, new in courses]
+        if ART:
+            chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+            open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 30, len(rows), 8, 6, 0, 0, 0))
+                                   + chunk(b'IDAT', zlib.compress(b''.join(b'\0' + bytes(v for c in r for v in c) for r in rows))) + chunk(b'IEND', b''))
+    out = []
+    for (_, road, back, _), r in zip(courses, rows):
+        own = road[1:16] + back[1:16]
+        p = [md3(*c[:3]) if c[3] >= 128 else own[i] for i, c in enumerate(r)]
+        out.append([0] + p[:15] + [0] + p[15:])
+    return out

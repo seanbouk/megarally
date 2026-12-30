@@ -4,7 +4,8 @@
 #include "shared.h"
 
 typedef struct { s32 x, z; s16 y, head; s8 bank; u8 side; u16 pad; } Seg;     /* one 4m piece of centreline */
-typedef struct { const Seg *seg; u16 n; } Course;
+typedef struct { const Seg *seg; u16 n; u8 surf[2]; } Course;      /* surf: what each of its looks is: GRAVEL... */
+enum { GRAVEL, TARMAC, SNOW };
 #include "courses.h"
 
 #define FR        ((Frame *)0x080000)
@@ -60,7 +61,10 @@ static u16 tun = T_TURN;
    driving, so they can be tried live). The first lot are each car's own; the rest are the same for all.
    TURN  how much it turns for each metre travelled: 12 is a 14m radius
    BODY  how quickly the body follows the wheels, 1/64 of the difference a step (inertia)
-   GRIP  how quickly its travel comes round to where it points, 1/256 of the difference a step
+   GRIP  how quickly its travel comes round to where it points on gravel, 1/256 of the difference a step
+   TARM  the same on tarmac
+   SNOW  and on snow or mud
+   PULL  how much of its push gets to the ground on snow, in sixteenths: four-wheel drive gets nearly all
    KEEP  how much of the speed it was sliding with is carried round, in eighths; the rest is lost
    PUSH  the engine, 10/65536 m per step per step (26 = 1g)
    GRAV  gravity, the same (26 is real)
@@ -75,27 +79,32 @@ static u16 tun = T_TURN;
    MASS  our weight when we touch one, in eighths of both cars' together: 4 is the same, more is heavier
    KNOK  how much a knock turns a rival */
 #define OWN(t) (OWNED >> (t) & 1)       /* is this setting each car's own? */
-#define OWNED (1UL << T_TURN | 1UL << T_BODY | 1UL << T_GRIP | 1UL << T_KEEP | 1UL << T_PUSH | 1UL << T_NOSE | 1UL << T_ROLL | 1UL << T_LAG | 1UL << T_GAS | 1UL << T_LIFT | 1UL << T_MASS)
+#define OWNED (1UL << T_TURN | 1UL << T_BODY | 1UL << T_GRIP | 1UL << T_KEEP | 1UL << T_PUSH | 1UL << T_NOSE | 1UL << T_ROLL | 1UL << T_LAG | 1UL << T_GAS | 1UL << T_LIFT | 1UL << T_TARM | 1UL << T_SNOW | 1UL << T_PULL | 1UL << T_MASS)
 static u16 cars[NCARS][T_COUNT] = {
-#define CAR(turn, body, grip, keep, push, nose, roll, lag, gas, lift, mass) { turn, body, grip, keep, push, 0, nose, 0, 0, 0, 0, 0, roll, lag, gas, lift, 0, mass, 0, 0, 0 }
-    /*   TURN BODY GRIP KEEP PUSH NOSE ROLL LAG GAS LIFT MASS */
-    CAR( 14,  12,  13,   4,  33,   1,  14,   0, 10,  13,   3 ),  /* 037: sharp, steered on the throttle, spins if you lift off in a slide */
-    CAR( 13,  13,  17,   4,  38,   5,  12,  12,  7,  11,   4 ),  /* S1: a big shove when the turbo wakes up; nervous */
-    CAR( 15,  16,  19,   4,  34,   1,   9,   0,  8,  10,   3 ),  /* METRO: changes direction fastest; tall, so it rolls easily */
-    CAR( 15,  14,  13,   3,  31,   1,  10,  10, 11,  11,   3 ),  /* R5 TURBO: a go-kart with lag; lively at both ends of the pedal */
-    CAR( 13,   9,  10,   5,  28,   3,  12,   0, 12,   8,   3 ),  /* RS2000: not much power, long easy slides */
-    CAR( 12,  12,  14,   4,  31,   2,  15,   0, 11,   9,   4 ),  /* M3: tidy and precise */
-    CAR( 10,   6,  11,   5,  31,   3,  17,   0, 10,   8,   5 ),  /* 190E: long and lazy; needs setting up early */
-    CAR( 12,   9,  16,   3,  32,   3,  14,   3,  8,   8,   5 ),  /* CELICA: the forgiving one: nearly the car Sean first liked */
-    CAR( 12,   8,  16,   3,  30,   5,  13,   9,  4,  13,   5 ),  /* SAAB 99: front drive: power runs wide, lifting tucks it in */
+#define CAR(turn, body, grip, keep, push, nose, roll, lag, gas, lift, mass, tarm, snow, pull) { turn, body, grip, keep, push, 0, nose, 0, 0, 0, 0, 0, roll, lag, gas, lift, tarm, snow, pull, 0, mass, 0, 0, 0 }
+    /*   TURN BODY GRIP KEEP PUSH NOSE ROLL LAG GAS LIFT MASS TARM SNOW PULL */
+    CAR( 14,  12,  13,   4,  33,   1,  14,   0, 10,  13,   3,  27,   9,  12 ),  /* 037: sharp, steered on the throttle, spins if you lift off in a slide */
+    CAR( 13,  13,  17,   4,  38,   5,  12,  12,  7,  11,   4,  22,  12,  15 ),  /* S1: a big shove when the turbo wakes up; nervous */
+    CAR( 15,  16,  19,   4,  34,   1,   9,   0,  8,  10,   3,  27,  13,  15 ),  /* METRO: changes direction fastest; tall, so it rolls easily */
+    CAR( 15,  14,  13,   3,  31,   1,  10,  10, 11,  11,   3,  25,  11,  12 ),  /* R5 TURBO: a go-kart with lag; lively at both ends of the pedal */
+    CAR( 13,   9,  10,   5,  28,   3,  12,   0, 12,   8,   3,  22,   9,  12 ),  /* RS2000: not much power, long easy slides */
+    CAR( 12,  12,  14,   4,  31,   2,  15,   0, 11,   9,   4,  38,   9,  12 ),  /* M3: tidy and precise */
+    CAR( 10,   6,  11,   5,  31,   3,  17,   0, 10,   8,   5,  28,   8,  12 ),  /* 190E: long and lazy; needs setting up early */
+    CAR( 12,   9,  16,   3,  32,   3,  14,   3,  8,   8,   5,  22,  12,  15 ),  /* CELICA: the forgiving one: nearly the car Sean first liked */
+    CAR( 12,   8,  16,   3,  30,   5,  13,   9,  4,  13,   5,  23,  11,  14 ),  /* SAAB 99: front drive: power runs wide, lifting tucks it in */
+};
+/* how fast the rivals go against each car on each surface, in 32nds, so any car can win anywhere. From the best races
+   the autopilot can do: tools/drive_test.sh 7 */
+static const u8 rival_pace[NCARS][3] = {                         /* tarmac only part of the way: it never lifts off, and we do */
+    { 32, 36, 26 }, { 32, 34, 28 }, { 32, 33, 29 }, { 32, 35, 28 }, { 32, 37, 29 }, { 32, 35, 25 }, { 32, 37, 27 }, { 32, 34, 29 }, { 32, 33, 28 }
 };
 static u16 *my = cars[0];        /* the settings of the car being moved, and its body */
 static const Model *body = models;
 static void this_car(void) { my = cars[car]; body = &models[car]; }
-/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL LAG GAS LIFT PACE MASS KNOK CARS AUTO */
-static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,  32,   0,   4,   2,   0 };
-static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30, 40, 16,  16,  48,   7,   8,   2,   1 };
-static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  0,  0,   0,  16,   1,   0,   1,   0 };
+/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL LAG GAS LIFT TARM SNOW PULL PACE MASS KNOK CARS AUTO */
+static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,   0,   0,   0,  32,   0,   4,   2,   0 };
+static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30, 40, 16,  16,  60,  60,  16,  48,   7,   8,   2,   1 };
+static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  0,  0,   0,   2,   2,   4,  16,   1,   0,   1,   0 };
 static __attribute__((noinline)) u16 *tuning(u16 t) { return OWN(t) ? &cars[car][t] : &val[t]; }
 static u16 next_car(u16 c) { return c == NCARS - 1 ? 0 : c + 1; }
 
@@ -121,10 +130,11 @@ static void set_width(void) {
 }
 
 static void clear_puffs(void);
+static void set_surfaces(void);
 static __attribute__((noinline)) void start(u16 cmd) {
     co = &courses[(cmd >> 4) & 15]; car = cmd & 15; this_car(); boost = 0;
     const Seg *s = co->seg;
-    set_heights(); set_width(); clear_puffs();
+    set_heights(); set_width(); set_surfaces(); clear_puffs();
     seg = 0; px = s->x << 5; pz = s->z << 5;
     vx = vz = 0; heading = yaw = s->head; turning = steer = lat = speed = along = tip = 0; spin = 0;
     cam_y = ground = seg_y(s); slope = 0; bank_now = 0;
@@ -142,7 +152,27 @@ static s16 limit(s16 a) {
     return a < 0 ? -b : b;
 }
 
-#define BRAKE   260            /* 1/65536 m per step per step: 10 m/s2 */
+/* What the road's made of. slide: how fast the grip goes in a big slide, as a shift (4: by half at 62km/h sideways);
+   brake: 1/65536 m per step per step (260 is 10 m/s2); hand: the handbrake, the same; dare: how fast the autopilot goes, in eighths */
+typedef struct { u16 grip, slide, brake, hand, dare, is; } Surface;
+static const Surface surfaces[3] = {
+    { T_GRIP, 4, 260,  80, 8, GRAVEL },            /* gravel */
+    { T_TARM, 5, 330, 110, 8, TARMAC },            /* tarmac */
+    { T_SNOW, 4, 150,  50, 6, SNOW },            /* snow or mud */
+};
+/* worked out once, as BANKS and MIX have no time to spare: for each of the course's looks, what it is and the rivals' pace on it */
+static const Surface *looks[2];
+static u16 pace_on[2];
+static void set_surfaces(void) {
+    for (u16 i = 0; i < 2; i++) {
+        u16 is = co->surf[val[T_SIDE] ? val[T_SIDE] - 1 : i];
+#ifdef FORCE
+        if (FORCE >= 0) is = FORCE;
+#endif
+        looks[i] = &surfaces[is];
+        pace_on[i] = mulu(val[T_PACE], rival_pace[car][is]) >> 5;
+    }
+}
 #define FULL    1400           /* 1/4096 m per step (62km/h): past this the turn rate climbs a quarter as fast */
 #define DROOP   56             /* how far the wheels hang down in the air, 1/256 m */
 
@@ -211,6 +241,7 @@ typedef struct { s16 x, z, y; u8 age, kind; } Puff;              /* 1/128 m; age
 #define PUFF_LIFE 16
 static Puff puffs[2][PUFFS];
 static ME u16 puff_at, puff_wheel, dirt;
+static u16 road_is;              /* the surface under the car being moved */
 static u16 player(void);
 static void clear_puffs(void) { for (u16 i = 0; i < PUFFS; i++) puffs[player()][i].age = PUFF_LIFE; }
 static void throw_dirt(u16 amount, u16 off) {                    /* off: bit 0 left wheels on the grass, bit 1 right */
@@ -225,11 +256,13 @@ static void throw_dirt(u16 amount, u16 off) {                    /* off: bit 0 l
     s16 sh = sn(heading), ch = cs(heading), a = right ? body->track : -body->track, b = body->axle[w & 1];
     p->x = (px >> 5) + ((muls(ch, a) + muls(sh, b)) >> 14);
     p->z = (pz >> 5) + ((muls(ch, b) - muls(sh, a)) >> 14);
-    p->y = ground; p->age = 0; p->kind = off >> right & 1;
+    p->y = ground; p->age = 0; p->kind = off >> right & 1 ? 1 : road_is == TARMAC ? 2 : 0;       /* off tarmac it's smoke */
 }
 
 static __attribute__((noinline)) void step(u16 pad) {
     const Seg *s = &co->seg[seg];
+    const Surface *g = looks[s->side];
+    u16 is = g->is; road_is = is;
     s16 want = 0, go = pad & P_B, stop = pad & P_A, hand = pad & P_C;
 
     if (val[T_AUTO] || robot) {        /* autopilot: aim at the centreline a few pieces ahead */
@@ -240,6 +273,10 @@ static __attribute__((noinline)) void step(u16 pad) {
         s16 bend = co->seg[a].head - s->head; if (bend < 0) bend = -bend;
         hand = 0;
         s16 lim = bend > 9000 ? 1000 : bend > 5000 ? 1500 : 2600;
+        lim = muls(lim, g->dare) >> 3;
+#ifdef DARING
+        lim = lim * DARING / 100;
+#endif
         go = speed < lim; stop = speed > lim + 300;
     } else {
         if (pad & P_LEFT) want = -256;
@@ -284,10 +321,15 @@ static __attribute__((noinline)) void step(u16 pad) {
         /* Its travel comes round to where it points: each step some of the sideways motion goes, and part
            of that is carried round into forward speed. In a big slide the dirt is loose and holds half
            as well, so the grip comes back as it straightens. */
-        s16 side = ls < 0 ? -ls : ls, loose = side >> 4;
+        s16 side = ls < 0 ? -ls : ls, loose = side >> g->slide;
         if (loose > 128) loose = 128;
         static const u8 hold[3] = { 32, 22, 12 };                /* grass is slippery: grip with 0, 1 and 2 sides on it, of 32 */
-        s16 grip = muls(my[T_GRIP], 256 - loose) >> 4;
+        s16 tyre = my[g->grip];
+        if (sides) {                                             /* the verge is no better than gravel */
+            s16 dirt_grip = my[T_GRIP] < tyre ? my[T_GRIP] : tyre;
+            tyre = sides == 2 ? dirt_grip : (tyre + dirt_grip) >> 1;
+        }
+        s16 grip = muls(tyre, 256 - loose) >> 4;
         grip = muls(grip, hold[sides]) >> 5;
         if (hand) grip >>= 1;
         if (pedal > 8) grip -= muls(grip, pedal - 8) >> 5;       /* the tail steps out */
@@ -296,16 +338,17 @@ static __attribute__((noinline)) void step(u16 pad) {
         if (sp > 160 && fs > 0) f += muls(divs(muls(side, bite < 0 ? -bite : bite), sp), my[T_KEEP]) >> 3;
 
         u16 power = mulu(my[T_PUSH], sides ? sides == 1 ? 8 : 7 : 10);
+        if (is == SNOW) power = mulu(power, my[T_PULL]) >> 4;
         if (my[T_LAG]) {                                         /* the turbo: half the push until it comes up */
             if (go && !hand) { boost += divu(256 + 4, mulu(my[T_LAG], 5)) + 1; if (boost > 256) boost = 256; }
             else { boost -= 10; if (boost < 0) boost = 0; }
             power = mulu(power, 256 + boost) >> 9;
         }
         if (go && !hand) f += power;
-        if (hand) f -= fs > 64 ? 80 : fs < -64 ? -80 : 0;
+        if (hand) f -= fs > 64 ? g->hand : fs < -64 ? -g->hand : 0;
         if (stop) {
             if (fs > 0 && sp > 100) {                            /* against the way it's going, not the way it points */
-                s16 k = divu((u32)BRAKE << 8, sp);               /* share of the speed to lose, 1/4096 */
+                s16 k = divu((u32)g->brake << 8, sp);               /* share of the speed to lose, 1/4096 */
                 f -= muls(fs, k) >> 8; l -= muls(l >> 4, k) >> 8;
             } else if (fs > -400) f -= 120;                      /* reverse */
         }
@@ -324,6 +367,7 @@ static __attribute__((noinline)) void step(u16 pad) {
         if (go && sp < 900) churn += (900 - sp) >> 3;
         if (hand && sp > 300) churn += 40;
         if (stop && sp > 300) churn += 25;
+        if (is == TARMAC && !sides) churn = churn > 36 ? churn - 36 : 0;       /* it only smokes when it's working hard */
         if (sides) churn += sp >> 6;
         speed = f >> 4;
         push = f - ((s32)was << 4);
@@ -758,6 +802,7 @@ int main(void) {
             if (hit & P_Y && *v > valmin[tun]) (*v)--;
             if (tun == T_HILL) set_heights();
             if (tun == T_WIDE) set_width();
+            if (tun == T_SIDE || tun == T_PACE) set_surfaces();
         }
         if (n > 4) n = 4;
         u16 racing = !split_on && !show && val[T_CARS] == 2;

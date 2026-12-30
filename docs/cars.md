@@ -19,8 +19,9 @@ figures (sources below); where they disagreed, the likeliest. Outlines and overh
 | Toyota Celica GT-Four ST185 | 4.42 | 1.745 | 1.305 | 2.525 | AWD, turbo. The forgiving all-rounder; nearly the numbers Sean first liked |
 | Saab 99 Turbo | 4.45 | 1.69 | 1.435 | 2.473 | The only front-drive one, turbo. Power runs wide, lifting off tucks it in |
 
-The numbers are `cars` in `sub.c`; `tools/drive_test.sh` ends with a comparison. Not done yet: surfaces (tarmac against
-gravel), and separate bodies in more detail than an outline.
+The numbers are `cars` in `sub.c`; `tools/drive_test.sh` ends with a comparison. TARM and SNOW are
+its grip on tarmac and on snow or mud (GRIP is gravel), and PULL how much of its push gets to the ground on snow: four-wheel
+drive nearly all. `rival_pace` slows or speeds the rivals for each car and surface, so any car can win. Not done yet: separate bodies in more detail than an outline.
 
 ## Joke car
 

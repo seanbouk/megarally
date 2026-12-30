@@ -89,6 +89,15 @@ static void clear_window(void) {
     for (u16 i = 0; i < 64 * 28; i++) VDATA = 0xE000;
 }
 
+static u16 road_now;                 /* which road picture is loaded */
+static void load_road(u16 picture) {
+    static const u8 tiles[2] = { 1, 5 }, map[2] = { 2, 6 }, dirt[2] = { 9, 12 };
+    road_now = picture;
+    put(VRAM((u32)ROAD_BASE * 32), tiles[picture]);
+    put(VRAM((u32)V_B), map[picture]);
+    put(VRAM((u32)PUFF_TILE * 32), dirt[picture]);
+}
+
 static void setup(void) {
     static const u16 regs[] = { 0x8004, 0x8134, 0x8230, 0x832C, 0x8407, 0x8556, 0x8700, 0x8AFF, 0x8B03, 0x8C81,
                                 0x8D2A, 0x8F02, 0x9011, 0x9100, 0x921C };
@@ -98,22 +107,21 @@ static void setup(void) {
     VCTRL32 = VSRAM(0);
     for (u16 i = 0; i < 40; i++) VDATA = 0;
     put(VRAM(0L), 0);
-    put(VRAM((u32)ROAD_BASE * 32), 1);
-    put(VRAM((u32)V_B), 2);
+    load_road(0);
     put(VRAM((u32)BACK_BASE * 32), 3);
     put(VRAM((u32)V_A), 4);
-    put(CRAM(0), 5); put(CRAM(32), 6); put(CRAM(96), 8);
-    put(VRAM((u32)PUFF_TILE * 32), 9);
+    put(CRAM(96), 8);
     put(VRAM((u32)MEDAL_TILE * 32), 10);
     VCTRL32 = VRAM((u32)MASK_TILE * 32);
     for (u16 i = 0; i < 64; i++) VDATA32 = 0x11111111;
     clear_window();
 }
 
-static u16 car_pals[NCARS][16], medal_pal[12];
+static u16 car_pals[NCARS][16], medal_pal[12], course_pals[NCOURSES][32];
 static void grab_pals(void) {
     u32 len; const u8 *p = blob(7, &len); copy_longs(car_pals, p, len >> 2);
     p = blob(11, &len); copy_longs(medal_pal, p, len >> 2);
+    p = blob(13, &len); copy_longs(course_pals, p, len >> 2);
 }
 
 /* ---- arcade grid */
@@ -134,7 +142,7 @@ static void get_bests(void) {       /* from the sub CPU, which looks after them 
 /* The grid: a column for each car. The chosen one is wide enough for its times, the others just for a medal,
    which leaves room for nine cars. */
 #define GRID_X 11
-#define GRID_Y 10
+#define GRID_Y 6
 #define WIDE_COL 11                 /* > medal time */
 #define MOST_NARROW ((39 - GRID_X - WIDE_COL) / (NCARS - 1))
 #define NARROW_COL (MOST_NARROW > 3 ? 3 : MOST_NARROW)
@@ -170,7 +178,7 @@ static void grid(void) {
         x += on ? WIDE_COL : NARROW_COL;
     }
     ink = WHITE;
-    at(GRID_X - 7, GRID_Y + NCOURSES * 2 + 1); str("BEST LAP  "); time(bests.best[sel_car][sel_course].lap);
+    at(GRID_X - 7, GRID_Y + NCOURSES * 2); str("BEST LAP  "); time(bests.best[sel_car][sel_course].lap);
 }
 
 static u16 menu(void) {             /* 1: tests wanted */
@@ -179,16 +187,15 @@ static u16 menu(void) {             /* 1: tests wanted */
     VCTRL32 = CRAM(96 + 4); for (u16 i = 0; i < 12; i++) VDATA = medal_pal[i];       /* race() puts the cars' colours back */
     VCTRL32 = CRAM(64 + 2); VDATA = 0;
     VCTRL32 = CRAM(64 + 30); VDATA = 0x888;
-    at(15, 3); str("MEGA RALLY");
-    at(12, 5); str("ARCADE - 3 LAPS");
+    at(6, 1); str("MEGA RALLY   ARCADE - 3 LAPS");
     if (bests.state) {
-        at(1, 1); str(bests.state == SAVE_FULL ? "NOT SAVING: THE BACKUP RAM IS FULL" :
+        at(1, 2); str(bests.state == SAVE_FULL ? "NOT SAVING: THE BACKUP RAM IS FULL" :
                       bests.state == SAVE_NONE ? "NOT SAVING: NO BACKUP RAM" : "NOT SAVING: BACKUP RAM NOT FORMATTED");
     }
-    at(3, 23); str("D-PAD CHOOSE   START DRIVE");
-    at(3, 24); str("B GO   A BRAKE   C HANDBRAKE");
-    at(3, 25); str("SETTINGS: X NEXT  Y LESS  Z MORE");
-    at(3, 26); str("START BACK HERE   C HERE: TESTS");
+    at(3, 24); str("D-PAD CHOOSE   START DRIVE");
+    at(3, 25); str("B GO   A BRAKE   C HANDBRAKE");
+    at(3, 26); str("SETTINGS: X NEXT  Y LESS  Z MORE");
+    at(3, 27); str("START BACK HERE   C HERE: TESTS");
     grid();
     VCTRL = 0x8174;
     for (;;) {
@@ -213,7 +220,7 @@ static void nth(u16 p) {                         /* 3 letters */
 }
 
 static void hud(const Info *f) {
-    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "LAG ", "GAS ", "LIFT", "PACE", "MASS", "KNOK", "CARS", "AUTO" };
+    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "LAG ", "GAS ", "LIFT", "TARM", "SNOW", "PULL", "PACE", "MASS", "KNOK", "CARS", "AUTO" };
     /* tilted views are short of time: a quarter each frame in turn */
     static u16 turn;
     turn++;
@@ -289,6 +296,8 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
     VCTRL = 0x8C89;                                 /* shadow mode: colour 15 of palette 3 darkens what's behind a sprite */
     VCTRL = 0x8134; VCTRL = 0x9204;                 /* window: top 4 rows only */
     clear_window();
+    if (course_picture[sel_course] != road_now) load_road(course_picture[sel_course]);
+    VCTRL32 = CRAM(0); for (u16 i = 0; i < 32; i++) VDATA = course_pals[sel_course][i];
     u16 rival = sel_car == NCARS - 1 ? 0 : sel_car + 1, other = rival == NCARS - 1 ? 0 : rival + 1;
     look = 0;
     VCTRL32 = CRAM(64); for (u16 i = 0; i < 16; i++) VDATA = car_pals[sel_car][i];

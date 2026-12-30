@@ -110,7 +110,7 @@ static __attribute__((noinline)) void drive_rivals(void) {
         u16 k = r->seg + 3; if (k >= co->n) k -= co->n;
         s16 bend = positive(co->seg[k].head - s->head), want = 2000 + mulu(i, 12) - (bend >> 3) - (bend >> 4);
         if (want < 1100) want = 1100;
-        want = muls(want, val[T_PACE]) >> 5;
+        want = muls(want, pace_on[s->side]) >> 5;
         s16 out = r->side >> 5;
         if (out > edge || out < -edge) want -= want >> 2;        /* on the grass */
         if (front - at < KEEP_OFF * 128 && want > front_v) want = front_v;

@@ -5,13 +5,16 @@
     -> art.bin      everything the main CPU loads (tiles, maps, palettes)
        courses.h    the courses as C tables for the sub CPU, courses_main.h names for the menu
 
+There are two road pictures (art/road.png, art/road-tarmac.png); a course uses one of them, in its own colours
+(art/course-colours.png). Each has two looks, and the course says what surface each look is.
+
 The road plane is 512x512: four sets of 128 rows. Each row of a set is a road of one width
 (row_width below), so choosing a row chooses a width; the last row is road all the way across. Sets: 0 grass light, 1 grass dark,
-2 cliff and water light, 3 cliff and water dark. The first four rows of set 0 are see-through, for the sky.
+2 cliff and water (or tarmac) light, 3 the same dark. The first four rows of set 0 are see-through, for the sky.
 """
 import math, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from art import swap, nearest, rgb, car_palettes, CARS
+from art import swap, nearest, rgb, car_palettes, course_palettes, CARS
 OUT = sys.argv[1]
 os.makedirs(OUT, exist_ok=True)
 
@@ -79,6 +82,12 @@ road_pal = [0, md(5, 4, 3), md(4, 3, 2), md(3, 2, 1), md(6, 6, 5), md(5, 2, 1), 
             md(5, 4, 3), md(4, 3, 2), md(1, 3, 6), md(1, 2, 5), md(5, 6, 7), md(6, 5, 3), md(1, 4, 1)]
 
 
+# the second picture has the same gravel road first, then tarmac through the same grass
+TAR_L, TAR_D, LINE, PATCH = RK_L, RK_D, WA_L, WA_D
+tar_pal = list(road_pal)
+tar_pal[TAR_L], tar_pal[TAR_D], tar_pal[LINE], tar_pal[PATCH] = md(3, 3, 4), md(2, 2, 3), md(7, 7, 7), md(2, 2, 2)
+
+
 def hsh(*a):
     h = 2166136261
     for v in a:
@@ -97,6 +106,25 @@ def row_width(row):         # half width in pixels: every pixel from 2 to 44, th
 
 FAR = 32                   # half width in pixels: narrower than this, both shades of the bands are the same. At 20 they
                            # flickered on hills, about twice as much (measured).
+
+
+def tarmac_px(dark, row, dx):
+    r = row_width(row)
+    if row == 127:
+        return TAR_D if dark else TAR_L
+    x = dx + 0.5
+    u = abs(x) / max(r, 1)
+    far = r < FAR
+    lite = not dark or far
+    if u < 1:
+        if u < .035 and not dark and not far or .88 < u < .95 and r > 8:
+            return LINE                         # the middle one is only on the light pieces, so it's dashed
+        if r > 24 and .25 < u < .7 and hsh(int(u * 9), dark, x > 0) % 9 == 0:
+            return PATCH
+        return TAR_L if lite else TAR_D
+    if u < 1.13:
+        return SAND if lite else ROAD_L
+    return road_px(0, dark, row, dx)
 
 
 def road_px(side, dark, row, dx):
@@ -137,11 +165,15 @@ def road_px(side, dark, row, dx):
 
 road_img = [[road_px(s >> 1, s & 1, r, x - 256) for x in range(512)] for s in range(4) for r in range(128)]
 built_in = list(road_pal)
-road_img, road_pal = swap('road', road_img, road_pal)
-road_img[:CLEAR] = [[0] * 512] * CLEAR     # the sky has to be see-through
+tar_img = [[road_px(0, s & 1, r, x - 256) if s < 2 else tarmac_px(s & 1, r, x - 256) for x in range(512)] for s in range(4) for r in range(128)]
 ROAD_BASE = 65
-road = Tiles(ROAD_BASE)
-road_map = plane(road_img, road, 0x8000)      # high priority, palette 0
+pictures = []                                  # tiles, map, palette
+for name, img, pal in (('road', road_img, road_pal), ('road-tarmac', tar_img, tar_pal)):
+    img, pal = swap(name, img, pal)
+    img[:CLEAR] = [[0] * 512] * CLEAR           # the sky has to be see-through
+    t = Tiles(ROAD_BASE)
+    pictures.append((t, plane(img, t, 0x8000), pal))      # high priority, palette 0
+road_tiles = max(len(p[0].data) for p in pictures)
 
 # ---------------------------------------------------------------- backdrop plane (horizon at row 256)
 back_pal = [0, md(2, 4, 7), md(3, 5, 7), md(4, 6, 7), md(5, 6, 7), md(6, 7, 7), md(3, 4, 5), md(2, 3, 4), md(2, 4, 2),
@@ -171,12 +203,12 @@ def back_px(x, y):
 
 back_img = [[back_px(x, y) for x in range(512)] for y in range(512)]
 back_img, back_pal = swap('backdrop', back_img, back_pal)
-BACK_BASE = ROAD_BASE + len(road.data)
+BACK_BASE = ROAD_BASE + road_tiles
 back = Tiles(BACK_BASE)
 back_map = plane(back_img, back, 0x2000)      # low priority, palette 1
 CAR_TILE = BACK_BASE + len(back.data)
 total = CAR_TILE + 128 + 8 + 1 + 64 + 48 + 16     # two cars, 8 black mask tiles, one clear one, two shadows, 12 bits of dirt, 4 medals
-print('tiles: road %d, backdrop %d, total with cars %d of 1344' % (len(road.data), len(back.data), total))
+print('tiles: road %d and %d, backdrop %d, total with cars %d of 1344' % (len(pictures[0][0].data), len(pictures[1][0].data), len(back.data), total))
 assert total <= 1344, 'too many different 8x8 tiles in the road and backdrop: %d over' % (total - 1344)
 
 # ---------------------------------------------------------------- car colours, 2-13: see gen_car.py
@@ -204,10 +236,14 @@ def puff_tiles(img):
 
 
 # a sheet: dirt, grass, snow down it, four ages across. If the road's colours changed, use the nearest
+road_pal = pictures[0][2]
 to = [0] + [nearest(rgb(c), road_pal) for c in built_in[1:]]
 sheet = [sum(([to[v] for v in puff(k, f)[y]] for f in range(4)), []) for k in range(3) for y in range(16)]
 sheet, _ = swap('dirt', sheet, road_pal, new_colours=False)
-puffs = b''.join(puff_tiles([row[f * 16:f * 16 + 16] for row in sheet[k * 16:k * 16 + 16]]) for k in range(3) for f in range(4))
+puffs = []
+for _, _, pal in pictures:                      # the same dirt in each picture's colours
+    to = [0] + [i if pal[i] == road_pal[i] else nearest(rgb(road_pal[i]), pal) for i in range(1, 16)]
+    puffs.append(b''.join(puff_tiles([[to[v] for v in row[f * 16:f * 16 + 16]] for row in sheet[k * 16:k * 16 + 16]]) for k in range(3) for f in range(4)))
 
 # ---------------------------------------------------------------- medals for the grid: gold, silver, bronze, none. 16x16 each
 medal_cols = [0, 0, md(7, 6, 2), md(6, 4, 0), md(3, 2, 0), md(7, 7, 7), md(5, 5, 6), md(2, 2, 3), md(6, 4, 2), md(5, 2, 1), md(2, 1, 0), md(2, 2, 2)]
@@ -237,14 +273,30 @@ medal_pal = [medal_pal[v] for v in used] + [0] * (12 - len(used))
 medal_tiles = b''.join(puff_tiles([r[k * 16:k * 16 + 16] for r in medals]) for k in range(4))
 
 # ---------------------------------------------------------------- art.bin: offsets table then blobs
-blobs = [font, road.pack(), road_map, back.pack(), back_map,
-         struct.pack('>16H', *road_pal), struct.pack('>16H', *back_pal), car_pals, struct.pack('>16H', *hud_pal), puffs, medal_tiles, struct.pack('>12H', *medal_pal)]
+# the courses: name, picture, what its two looks are, and colours to start from (see art/course-colours.png)
+GRAVEL, TARMAC, SNOW = range(3)
+SUMMER = {GR_L: md(4, 5, 1), GR_D: md(3, 4, 1), GR_F: md(6, 6, 2), GR_X: md(4, 4, 1), SAND: md(7, 6, 4), 16: md(1, 4, 7), 17: md(2, 5, 7), 18: md(4, 6, 7),
+          19: md(5, 7, 7), 20: md(7, 7, 7), 21: md(5, 5, 4), 22: md(4, 4, 3), 23: md(3, 4, 1), 24: md(4, 5, 1)}
+AUTUMN = {ROAD_L: md(5, 3, 2), ROAD_D: md(4, 2, 1), RUT: md(3, 1, 1), GR_L: md(5, 3, 1), GR_D: md(4, 2, 1), GR_F: md(7, 4, 1), GR_X: md(5, 2, 0), FOAM: md(7, 6, 5),
+          16: md(4, 4, 6), 17: md(5, 5, 6), 18: md(6, 5, 5), 19: md(7, 6, 5), 20: md(7, 6, 4), 21: md(5, 3, 4), 22: md(4, 2, 3), 23: md(4, 2, 1), 24: md(5, 3, 1)}
+WINTER = {ROAD_L: md(5, 6, 7), ROAD_D: md(4, 5, 6), RUT: md(3, 4, 5), EDGE_L: md(7, 7, 7), EDGE_D: md(6, 2, 2), GR_L: md(6, 7, 7), GR_D: md(5, 6, 7), GR_F: md(7, 7, 7), GR_X: md(4, 5, 7),
+          RK_L: md(4, 4, 5), RK_D: md(3, 3, 4), WA_L: md(2, 4, 6), WA_D: md(1, 3, 5), FOAM: md(7, 7, 7), SAND: md(6, 6, 7),
+          16: md(3, 4, 5), 17: md(4, 5, 6), 18: md(5, 5, 6), 19: md(6, 6, 6), 20: md(7, 6, 6), 21: md(6, 6, 7), 22: md(4, 5, 6), 23: md(3, 4, 4), 24: md(6, 7, 7)}
+LOOKS = {'TARMAC': (1, (GRAVEL, TARMAC), SUMMER), 'CHANGING': (1, (GRAVEL, TARMAC), AUTUMN), 'SNOW': (0, (SNOW, SNOW), WINTER)}
+look_of = lambda name: LOOKS.get(name, (0, (GRAVEL, GRAVEL), {}))
+NAMES = ['FLAT RING', 'CRESTS', 'BANKS', 'ROADSIDE', 'MIX', 'TARMAC', 'CHANGING', 'SNOW']
+course_pals = b''.join(struct.pack('>32H', *p) for p in course_palettes([(n, pictures[look_of(n)[0]][2], back_pal, look_of(n)[2]) for n in NAMES]))
+
+blobs = [font, pictures[0][0].pack(), pictures[0][1], back.pack(), back_map, pictures[1][0].pack(), pictures[1][1], car_pals, struct.pack('>16H', *hud_pal),
+         puffs[0], medal_tiles, struct.pack('>12H', *medal_pal), puffs[1], course_pals]
 head, body, off = [], b'', len(blobs) * 8
 for b in blobs:
     b += b'\0' * (-len(b) % 4)
     head += [off + len(body), len(b)]
     body += b
 art = struct.pack('>%dI' % len(head), *head) + body
+print('art.bin %.1fKB of 64' % (len(art) / 1024))
+assert len(art) <= 65536
 open(OUT + '/art.bin', 'wb').write(art)
 open(OUT + '/art.h', 'w').write('#define ROAD_BASE %d\n#define BACK_BASE %d\n#define CAR_TILE %d\n'
                                 % (ROAD_BASE, BACK_BASE, CAR_TILE))
@@ -292,7 +344,11 @@ COURSES = [  # name, points, segments, height(t) in metres, bank strength, roads
     ('BANKS', RING, 220, lambda t: 0, 1, lambda t: 0),
     ('ROADSIDE', TWISTY, 280, waves((2, 2, 0)), 0, lambda t: int(t * 5) & 1),
     ('MIX', TWISTY, 300, humps(waves((4, 2, .2), (1.6, 7, .4)), (12 / 300, 1.5, 5 / 300), (254 / 300, 1.6, 5 / 300)), .7, lambda t: int(t * 4) == 1 or int(t * 4) == 3),
+    ('TARMAC', RING, 240, waves((2.5, 2, .3)), 0, lambda t: 1),
+    ('CHANGING', TWISTY, 280, waves((2, 3, .1)), 0, lambda t: int(t * 4) & 1),
+    ('SNOW', RING, 260, waves((2.5, 3, .6), (.8, 7, 0)), 0, lambda t: int(t * 6) == 2 or int(t * 6) == 4),
 ]
+assert [c[0] for c in COURSES] == NAMES
 h = open(OUT + '/courses.h', 'w')
 for ci, (name, pts, n, hf, bank, sf) in enumerate(COURSES):
     p = spline(pts, n)
@@ -306,11 +362,11 @@ for ci, (name, pts, n, hf, bank, sf) in enumerate(COURSES):
         h.write('{%d,%d,%d,%d,%d,%d,0},\n' % (round(p[i][0] * 128), round(p[i][1] * 128), round(hf(i / n) * 128),
                                               (round(head[i] * 65536 / (2 * math.pi)) + 32768) % 65536 - 32768, b, int(sf(i / n))))
     h.write('};\n')
-h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d}' % (i, c[2]) for i, c in enumerate(COURSES)))
+h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d,{%d,%d}}' % ((i, c[2]) + look_of(c[0])[1]) for i, c in enumerate(COURSES)))
 h.write('static const s16 sintab[1024] = {%s};\n' % ','.join(str(round(16384 * math.sin(i * math.pi / 512))) for i in range(1024)))
 h.write('static const u16 sectab[257] = {%s};\n' % ','.join(str(round(4096 * min(15.9, 1 / max(.01, math.cos(i * math.pi / 512))))) for i in range(257)))
 h.write('static const u16 atantab[257] = {%s};\n' % ','.join(str(round(math.atan(i / 256) * 32768 / math.pi)) for i in range(257)))
 h.write('static const s16 rowtab[257] = {%s};\n' % ','.join(str(max(2, w) + 2 if w <= 44 else 127 if w == 256 else min(126, 46 + (w - 44) // 2)) for w in range(257)))
 h.close()
-open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'
-    % (len(COURSES), len(CARS), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c.name for c in CARS), ','.join('"%s"' % c.code for c in CARS)))
+open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const u8 course_picture[] = {%s};\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'
+    % (len(COURSES), len(CARS), ','.join(str(look_of(c[0])[0]) for c in COURSES), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c.name for c in CARS), ','.join('"%s"' % c.code for c in CARS)))

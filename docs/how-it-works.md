@@ -61,6 +61,10 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - The left and right wheels each check whether they're on the road (`edge`). Grass has about a third of the grip,
   a little drag and less push. With one side on it, the car gets the average and is pulled round to that side.
 - With no pedal pressed the car slows, harder the slower it goes, then stops dead and stays there, on any hill.
+- **Surfaces** (`surfaces` in `sub.c`): gravel, tarmac, and snow or mud. The road's look says which (`side` in each piece of the
+  course, then `surf` in `Course`). Each sets which of the car's grips is used, how fast grip goes in a slide, the brakes
+  and the handbrake. Tarmac throws up smoke, only when the tyres are working hard. The verge is never better than gravel.
+  `set_surfaces` works it out once a race: looking it up every step cost BANKS 26 dropped frames.
 - The handbrake halves the grip and turns the car half as much again.
 - **Rolling over** (`roll_over`, `tumble`): it goes over once if it lands hard (`ROLL_HIT`), at least 40 degrees
   sideways and faster sideways than the ROLL setting (in 5km/h; 0 is never). It lasts 44 steps. Its travel swings

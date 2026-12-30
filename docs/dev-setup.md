@@ -13,6 +13,10 @@ Same toolchain as Ascent, already installed on Sean's machine. Everything builds
 - Browser: `python tools/web/serve.py`, then http://localhost:8642/tools/web/ (EmulatorJS).
 - Harness: `harness/README.md`.
 
+
+## Mega SD
+`python tools/megasd.py`, after a build, writes `private/megasd/megarally.bin` and `.cue` with full 2352-byte sectors.
+
 ## Toolchain
 - Ubuntu `gcc-m68k-linux-gnu` + binutils (GCC 13.3), `genisoimage`.
 - Megadev (MIT) at `~/src/megadev`, pinned in `tools/build.sh`. Megadev project IDs are at

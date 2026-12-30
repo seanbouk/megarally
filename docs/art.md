@@ -14,12 +14,18 @@ the next build draws the placeholder again. Changing the drawing code does nothi
 | File | Size | What it is | Colours |
 |---|---|---|---|
 | `road.png` | 512x512 | the road and everything beside it | 15 of its own |
+| `road-tarmac.png` | 512x512 | the second road picture: the same gravel in the top half, tarmac in the bottom | 15 of its own |
 | `backdrop.png` | 512x512 | sky, mountains, far ground | 15 of its own |
+| `course-colours.png` | 30x8 | each course's own palette, a row each in the grid's order: colours 1-15 of its road picture, then 1-15 of the backdrop. A clear pixel keeps the picture's colour. Save it as RGBA | |
 | `dirt.png` | 64x48 | what the wheels throw up: dirt, grass, snow down it; four ages across | the road's |
 | `medals.png` | 64x16 | the grid's gold, silver, bronze and none, 16x16 each; the top 11 rows line up with the text | 12 of its own |
 | `car-colours.png` | 12x9 | the paint: one row per car, one pixel per colour (colours 2-13) | |
 | `car-wheel.png` | 24x24 | every car's wheel, 32 pixels a metre | the first row of `car-colours.png` |
 | `cars/NAME/`: `bonnet`, `boot`, `screen`, `rearwin`, `roof`, `nose`, `tail`, `under`, `left`, `right` | varies | each car's panels, 16 pixels a metre. Sizes come from its outline in `car.json`; the car tool keeps them in step | its row of `car-colours.png`. To repaint a car, change its row *and* its pictures: they're matched by colour |
+
+A course uses one road picture, whose top and bottom halves are its two looks (each light, then dark). `LOOKS` in `gen_game.py`
+says which picture, and what surface each look is. `art.bin` is 62KB of 64: a third road picture needs loading from the CD
+for each course instead.
 
 Not in `art/` yet: the lettering, the shadow, the tyres seen end on.
 

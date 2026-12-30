@@ -363,6 +363,12 @@ In a tilted corner with a rival, each car's picture changes about 12 to 25 times
   10m 0 and 8, 12m 2 and 38, 13m 68 and 38; none on untilted courses at any width. (Measured before the last
   small changes; MIX is now 3 at 10m.) So 10m everywhere, wider where there's no tilt.
 
+- **Surfaces** (30 December): full right for 1.5s from 80km/h, on power, slides up to 22-70 degrees on gravel, 13-28 on
+  tarmac, and on snow 31-48 with four- or front-wheel drive, 49-75 with rear. Gravel is unchanged. A course has two looks at
+  most, so two surfaces (Sean: fine, courses will be designed around it), and its own palette (Sean likes different maps to
+  have different ones). Dropped frames in about 1,500 with rivals: 0, 2, 0, 1, 50, and 5, 2, 4 on the three new courses.
+  Next: Sean tries it on a Mega SD, the first run on real hardware.
+
 ## Where to start (agreed order, 27 December)
 Everything runs on a disc from the start, launched with `run.bat`.
 1. (Done.) Arcade grid and floor: a plain cars x courses grid that starts any pair, with test courses
