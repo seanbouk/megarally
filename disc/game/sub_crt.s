@@ -2,6 +2,14 @@
         .section .text.start,"ax"
         .globl  _start
 _start: lea     0x7FFF0,%sp
+        move.w  #5,0xFF8022             | how far we've got, for the main CPU to report
+        lea     0x5F40,%a0              | the BIOS's jumps for crashes
+        lea     faults,%a1
+        moveq   #6,%d0
+3:      move.w  #0x4EF9,(%a0)+
+        move.l  %a1,(%a0)+
+        addq.l  #4,%a1
+        dbra    %d0,3b
         lea     __bss_start,%a0
         lea     __bss_end,%a1
 1:      cmpa.l  %a1,%a0
@@ -9,6 +17,27 @@ _start: lea     0x7FFF0,%sp
         clr.w   (%a0)+
         bra.s   1b
 2:      jmp     main
+
+faults: .rept   7                       | 1 illegal (0 address or bus error), then in the BIOS's order
+        bsr.w   fault
+        .endr
+fault:  move.w  #0x2700,%sr
+        move.l  (%sp)+,%d0              | which
+        sub.l   #faults,%d0
+        lsr.w   #2,%d0
+        move.l  2(%sp),%d1              | where
+        cmp.w   #1,%d0
+        bne.s   1f
+        move.w  (%sp),%d2               | an illegal instruction and an address error share a jump; only the first has the status
+        and.w   #0xF8E0,%d2             | register here, and the second leaves more on the stack
+        cmp.w   #0x2000,%d2
+        beq.s   1f
+        moveq   #0,%d0
+        move.l  10(%sp),%d1
+1:      move.w  %d0,0xFF8024
+        move.l  %d1,0xFF8026
+        move.w  #0xDEAD,0xFF8020
+2:      bra.s   2b
 
         .text
 | void fill_lines(Lines *p): the ordinary road lines, from the bottom up. See sub.c.

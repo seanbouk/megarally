@@ -15,7 +15,36 @@ Same toolchain as Ascent, already installed on Sean's machine. Everything builds
 
 
 ## Mega SD
-`python tools/megasd.py`, after a build, writes `private/megasd/megarally.bin` and `.cue` with full 2352-byte sectors.
+A game is a folder in `Mega CD` on the card, holding a `.bin` and `.cue` with the folder's name. The `.cue` names the `.bin`
+inside it, so renaming the files by hand breaks it. `python tools/megasd.py`, after a build, writes the folder
+`private/megasd/Mega Rally (E)`: full 2352-byte sectors, padded to a minute.
+
+A disc carries one region's security code, and a console BIOS from another region refuses it. For a US BIOS, build in WSL with
+`REGION=US WORK=~/mr-us OUT=~/v-us bash tools/build.sh`, then `python tools/megasd.py ISO "Mega Rally (U)"`. We have no US BIOS, so
+the US disc has never been seen to boot. Until 30 December the header claimed all three regions with only the European code.
+
+**First try (30 December): black screen on Sean's Mega SD, cause not known yet.** The disc now says how far it got.
+
+### If it won't start
+The whole screen is one colour while loading:
+
+| Colour | Doing |
+|---|---|
+| black, no change | our boot code never ran: the BIOS or cartridge didn't accept the disc |
+| blue | waiting for the sub CPU to start |
+| purple | reading the file list |
+| light blue | reading SUB.BIN |
+| yellow | reading GAME.BIN (about 2 seconds in the emulator) |
+| green | loaded, starting |
+| red | a read failed and it's trying again |
+
+After that, a dark red screen with text means a crash, or the sub CPU not answering for 8 seconds. KIND: 0 odd or bad address,
+1 illegal instruction, others in the order of the BIOS's jumps; for "not answering" it's the same as STEP. AT: where, to look up
+in `build/*.sym`. STEP: 5 sub program started, 6 graphics chip, 7 backup RAM, 8 running. MEMORY: the Word RAM register's low byte.
+
+`tools/emu/strict_core.sh` builds a stricter emulator core: memory starts full of rubbish, and odd addresses crash the sub CPU too
+(the normal core we test with lets those by). All eight courses ran clean on it. To test saving with the autopilot,
+turn off `helped` in `sub.c`: races it drives aren't kept.
 
 ## Toolchain
 - Ubuntu `gcc-m68k-linux-gnu` + binutils (GCC 13.3), `genisoimage`.

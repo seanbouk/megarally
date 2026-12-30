@@ -17,10 +17,10 @@ hardware.
 - `docs/how-it-works.md`: how the code, memory and frame timing are arranged, and how to test it.
 - `docs/art.md`: the pictures in `art/`, which are the source (Sean edits them), and their limits.
 
-## State (29 December 2026)
+## State (30 December 2026)
 - Step 1 of the plan is built: `run.bat` boots to the arcade grid (9 cars x 8 test courses),
   with a driveable road, hills, tilt, roadside changes, race and lap timers, live settings and
-  an autopilot. They hold 50fps in Genesis Plus GX. Not yet run on hardware.
+  an autopilot. They hold 50fps in Genesis Plus GX. Not yet working on hardware.
 - `disc/game/` is the game: `sub.c` (car, road and tilt tables), `main.c` (grid, timers, VDP),
   `hot.s` (line interrupts), `road.s` (the road loop), `paper.h` (the printed car on the graphics
   chip), `rivals.h`, `save.h` (best times), `shared.h` (the frame passed between the CPUs). `tools/gen_game.py` makes the placeholder
@@ -36,8 +36,9 @@ hardware.
 - Step 3 is under way: Sean likes the handling ("it feels great"; how-it-works.md, "Handling"). Handbrake, grass
   for left and right wheels, and dirt from the wheels and rolling over are in and liked. Rivals, contact, finishing
   places, medals, saving and the medal grid are in and liked. Nine cars with their own size and handling are in (`docs/cars.md`;
-  Sean: "feels fine", and is sitting on it). Surfaces (gravel, tarmac, snow) and a palette per course are in, waiting for a verdict
-  and a first run on a Mega SD.
+  Sean: "feels fine", and is sitting on it). Surfaces (gravel, tarmac, snow) and a palette per course are in and liked.
+- On a Mega SD the first try gave a black screen; cause not known. Boot colours and crash screens are in to find it
+  (`docs/dev-setup.md`, "Mega SD").
 
 ## Rules
 - **Measure before believing.** In Ascent every speed estimate was 4-5x optimistic until it

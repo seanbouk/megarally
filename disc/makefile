@@ -4,6 +4,8 @@ TARGET:=MEGACD
 PROJECT_NAME:="MEGA RALLY"
 HEADER_SOFTWARE_ID="GM 00-0000-00"
 REGION?=EU
+# the disc's region letter has to agree with its security code, in case a flash cartridge picks its BIOS by the letter
+HEADER_REGION=$(if $(filter US,$(REGION)),"U","E")
 VIDEO?=PAL
 SRC_PATH:=src
 RES_PATH:=res

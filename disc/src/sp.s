@@ -14,6 +14,8 @@
 
 .section .text
 
+#define STEP GA_REG_COMSTAT0+2       /* for the main CPU to show: see ip.s */
+
 GLABEL sp_init
   lea      drv_init_tracklist, a0
   BIOSCALL #BIOS_DRV_INIT
@@ -31,15 +33,25 @@ drv_init_tracklist:
 .align 2
 
 GLABEL sp_main
-  move.w   #CDROM_LOAD_FILE_LIST, access_op
-  WAIT_FOR_ACC_OP
+  move.w   #1, STEP
+1:move.w   #CDROM_LOAD_FILE_LIST, access_op
+2:jsr      WAITVSYNC
+  jbsr     check_status
+  bcs      2b
+  cmp.w    #CDROM_RESULT_OK, d0
+  beq      3f
+  or.w     #8, STEP
+  bra      1b
+3:move.w   #2, STEP
   lea      name_sub, a0
   lea      0x10000, a1
   bsr      load
+  move.w   #3, STEP
   WAIT_2M
   lea      name_game, a0
   lea      0x80000, a1
   bsr      load
+  move.w   #4, STEP
   bset     #0, GA_REG_MEMMODE+1     /* Word RAM to the main CPU */
   move.w   #0x4C44, GA_REG_COMSTAT0 /* "LD": loaded */
   jmp      0x10000
@@ -49,7 +61,10 @@ load:                               /* a0 = name, a1 = destination; tries until 
   jbsr     load_file_sub
   movem.l  (sp)+, a0-a1
   cmp.w    #CDROM_RESULT_OK, d0
-  bne      load
+  beq      1f
+  or.w     #8, STEP
+  bra      load
+1:
   rts
 
 name_sub:  .asciz "SUB.BIN;1"

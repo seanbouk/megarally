@@ -17,10 +17,39 @@ _start: move.w  #0x2700,%sr
         move.b  #0x40,0xA10003
         move.w  #0x4EF9,0xFFFFFD06.w    | level 6 jump table entry
         move.l  #vblank,0xFFFFFD08.w
+        lea     0xFFFFFD7E.w,%a0        | the BIOS's jumps for crashes
+        lea     faults,%a1
+        moveq   #6,%d0
+4:      move.w  #0x4EF9,(%a0)+
+        move.l  %a1,(%a0)+
+        addq.l  #4,%a1
+        dbra    %d0,4b
         move.w  #hint_none,0xA12006
         move.w  #0x2000,%sr
         jsr     main
 3:      bra.s   3b
+
+faults: .rept   7                       | 1 illegal (0 address or bus error), 2 divide by 0, 3 TRAPV, 4 line A, 5 line F, 6 privilege, 7 trace
+        bsr.w   fault
+        .endr
+fault:  move.w  #0x2700,%sr
+        move.l  (%sp)+,%d0              | which
+        sub.l   #faults,%d0
+        lsr.w   #2,%d0
+        move.l  2(%sp),%d1              | where
+        cmp.w   #1,%d0
+        bne.s   1f
+        move.w  (%sp),%d2               | an illegal instruction and an address error share a jump; only the first has the status
+        and.w   #0xF8E0,%d2             | register here, and the second leaves more on the stack
+        cmp.w   #0x2000,%d2
+        beq.s   1f
+        moveq   #0,%d0
+        move.l  10(%sp),%d1
+1:      lea     0xFFFFFD00.w,%sp
+        move.l  %d1,-(%sp)
+        move.l  %d0,-(%sp)
+        clr.l   -(%sp)
+        jsr     stopped
 
         .text
 | Flat road: one vertical scroll value a line. The VDP address stays put (auto-increment 0),

@@ -132,10 +132,34 @@ static void page(void) {            /* a blank text page */
     clear_window();
 }
 
+/* Something has gone wrong: say what, and stay there. who: 0 the main CPU has crashed, 1 the sub CPU has,
+   2 it's not answering. kind: 0 address, 1 illegal... (hot.s), or how far it had got starting up */
+#define SUBSTAT ((volatile u16 *)0xA12020)
+void stopped(u32 who, u32 kind, u32 where) {
+    static const char *const names[] = { "MAIN CPU CRASHED", "SUB CPU CRASHED", "SUB CPU NOT ANSWERING" };
+    __asm__ volatile("move.w #0x2700,%sr");
+    page();
+    VCTRL32 = CRAM(96 + 2); VDATA = 0x006; VCTRL32 = CRAM(96 + 30); VDATA = 0xEEE; VCTRL32 = CRAM(0); VDATA = 0x006;
+    at(3, 5); str("SORRY, THE GAME HAS STOPPED");
+    at(3, 8); str(names[who]);
+    at(3, 10); str("KIND "); num(kind, 2, '0'); str("  AT ");
+    for (s16 i = 28; i >= 0; i -= 4) { u16 d = where >> i & 15; ch(d < 10 ? '0' + d : 'A' + d - 10); }
+    at(3, 12); str("STEP "); num(SUBSTAT[1], 5, '0'); str("  MEMORY "); num(MEMMODE, 3, '0');
+    at(3, 15); str("A PHOTO OF THIS WOULD HELP");
+    VCTRL = 0x8174;
+    for (;;) ;
+}
+/* waiting for the sub CPU: since is the vblank we started at */
+static void check_sub(u16 since) {
+    if (SUBSTAT[0] == 0xDEAD) stopped(1, SUBSTAT[2], (u32)SUBSTAT[3] << 16 | SUBSTAT[4]);
+    if ((u16)(vblanks - since) > 400) stopped(2, SUBSTAT[1], 0);
+}
+
 static void get_bests(void) {       /* from the sub CPU, which looks after them */
+    u16 since = vblanks;
     COMCMD[0] = CMD_BESTS; COMCMD[4]++;
     MEMMODE |= 2; while (!(MEMMODE & 2)) ;
-    while (!(MEMMODE & 1)) ;
+    while (!(MEMMODE & 1)) check_sub(since);
     copy_longs(&bests, WORDRAM, sizeof bests / 4);
 }
 
@@ -351,6 +375,7 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
             first = 0;
             busy = idle >= idle_max ? 0 : 100 - divu(mulu(idle, 100), idle_max);
         }
+        else check_sub(last_v);
         if (first) continue;
         /* arm the line interrupts for this frame */
         VCTRL = mode == M_TILT ? 0x8B07 : 0x8B03;

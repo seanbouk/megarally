@@ -12,6 +12,7 @@ enum { GRAVEL, TARMAC, SNOW };
 #define MEMMODE   (*(volatile u8 *)0xFF8003)
 #define COMCMD    ((volatile u16 *)0xFF8010)
 #define STOPWATCH (*(volatile u16 *)0xFF800C)
+#define STEP      (*(volatile u16 *)0xFF8022)     /* how far starting up has got: the main CPU says if we stop */
 
 #define FOCAL     256
 #define CAM_BACK  16          /* metres behind the car */
@@ -764,8 +765,11 @@ static void stats(Info *f) {
 int main(void) {
     Info *f = &inf;
     u16 token = COMCMD[4];
+    STEP = 6;
     chip_setup();
+    STEP = 7;
     load_bests();
+    STEP = 8;
     start(0);
     for (;;) {
         while (COMCMD[4] == token) ;                             /* until the main CPU wants another frame */
