@@ -33,6 +33,22 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - Tilt: each 16-pixel column shows the line above or below, by an amount that grows from the middle.
 - The backdrop is plane A. The timers and the grid are on the window plane.
 
+## The canopy (FOREST)
+- **A second road above the first.** Plane A has eight sets of 48 rows, each row a gap of one width through the trees (4 pixels
+  wider each side than the row above). Every line picks a row and a sideways place, as the road does, so the gap can be any width
+  anywhere on the course, in true perspective, with nothing redrawn. Each piece of the course says how far its trees are from the
+  middle of the road, left and right (`gap` in `Seg`, quarter metres, 255 for none; `CANOPY` in `gen_game.py`).
+- `road_loop_roofed` is `road.s` built a second time so it also notes where each piece is (`spots`). `roof.s` lifts those by ROOF, finds
+  the gap's edges and fills the lines. A near piece shows two rows of trees in eight bands, a further one a row in four, the
+  furthest a single shade. It skips pieces that would add under 2 lines (4 far off): each stretch costs about 0.2ms however short.
+- **Layers are swapped on these courses:** the canopy has priority everywhere (even its clear parts, which is what keeps the screen at full brightness)
+  and the road, cars, shadows and dirt don't. So cars go under the trees. `load_road` changes over.
+- The backdrop shares plane A: rows 192-319, for lines above the road's top. Where the canopy stands above that, its gap shows the
+  road plane's sky-coloured rows (colour 13 of the road's palette), so keep that colour close to the far hills'.
+- Both planes' scroll changes every line, with two-player's interrupt (`hint_split`). So no tilt, and no canopy in two-player.
+- Its art is the last 20KB of Word RAM (`ROOF_AT`), after the cars' pictures: about 14KB is left between them.
+- ROOF (height, quarter metres) and GAP (width, eighths) are live settings.
+
 ## The printed car
 - `gen_car.py` draws one picture per panel (as 32x32 stamps, one map each) and `panels.h`, which
   says where each sits on the car. See-through surrounds cut out the shapes.
@@ -136,7 +152,7 @@ Palettes: 0 road, 1 backdrop, 2 car, 3 text.
 - `tools/road_truth.py` compares the road with true perspective from the same cameras and saves the worst
   frames as pictures. Use it for anything that looks odd in the distance: it shows what should be there.
 - `tools/road_bench.py` times the road on the 68000 harness and checks its output against a saved
-  reference. Save one before changing `road.s`.
+  reference. Save one before changing `road.s` or `roof.s`.
 - `tools/car_bench.py` times the car's set-up by routine on the harness, and can check its jobs against
   a saved reference.
 - The tests page: press C on the grid (about frame 1410), then down and Start.

@@ -12,7 +12,7 @@ typedef unsigned int u32; typedef signed int s32;
 #define LAPS       3
 
 /* settings, changed with X (next; previous with up held), Y (less) and Z (more) */
-enum { T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_NOSE, T_WIDE, T_CAM, T_HILL, T_TILT, T_SIDE, T_ROLL, T_LAG, T_GAS, T_LIFT, T_TARM, T_SNOW, T_PULL, T_PACE, T_MASS, T_KNOK, T_CARS, T_AUTO, T_COUNT };
+enum { T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_NOSE, T_WIDE, T_CAM, T_HILL, T_TILT, T_SIDE, T_ROLL, T_LAG, T_GAS, T_LIFT, T_TARM, T_SNOW, T_PULL, T_PACE, T_MASS, T_KNOK, T_ROOF, T_GAP, T_CARS, T_AUTO, T_COUNT };
 
 #define PUFFS      8          /* bits of dirt in the air, for each player */
 #define CARBUF     0x5000     /* the two 64x64 car pictures, from the start of Word RAM */
@@ -24,6 +24,7 @@ typedef struct {
 #define M_FLAT 0              /*   one value a line, from vs */
 #define M_TILT 1              /*   20 columns every second line, from vst */
 #define M_SPLIT 2             /*   two players: a value for each plane every line, at the start of vst */
+#define M_ROOF 3              /*   the canopy: like M_SPLIT, but the backdrop's plane is the canopy's too */
     s16 tilt_now;             /* 1/16 pixel per column */
     s16 sky[20];              /* backdrop vertical scroll per column (only [0] when flat) */
     struct { s16 x, y, shade_y; u16 show, fresh, tall, over; } car[2];     /* top left of each 64x64 car and its 64x32 shadow; fresh: redrawn this frame, bit 0 the car, bit 1 the shadow;

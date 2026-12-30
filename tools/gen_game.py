@@ -211,6 +211,50 @@ total = CAR_TILE + 128 + 8 + 1 + 64 + 48 + 16     # two cars, 8 black mask tiles
 print('tiles: road %d and %d, backdrop %d, total with cars %d of 1344' % (len(pictures[0][0].data), len(pictures[1][0].data), len(back.data), total))
 assert total <= 1344, 'too many different 8x8 tiles in the road and backdrop: %d over' % (total - 1344)
 
+# ---------------------------------------------------------------- the canopy, on the backdrop's plane: see roof.h
+# Eight sets of 48 rows. Each row has a gap in the trees, 4 pixels wider each side than the row above; the last of each set is all clear.
+# Sets 0-3 are a row of trees from its near side to its far one, 4-7 the same for the next row, standing between them.
+# Colours 11-15 only: the rest are the backdrop's. Both sides are the same, so half the picture is enough.
+DEEP, LEAF_D, LEAF, LEAF_L, LEAF_X = range(11, 16)
+roof_pal = back_pal[:11] + [md(0, 1, 1), md(0, 2, 1), md(1, 3, 1), md(2, 4, 1), md(4, 5, 1)]
+
+
+def roof_px(s, row, x):                       # x: pixels from the middle
+    band, odd = s % 4, s // 4                  # band: 0 the near, low side of a row of trees, 3 its far side
+    w = row * 4
+    if row == 47:
+        return 0
+    P = 8 if w < 20 else 16 if w < 44 else 32 if w < 96 else 64            # a tree's width: from the gap's, as near things have both big
+    u = (x % P + .5) / P + odd / 2
+    c = (u % 1 - .5) * 2                       # -1 to 1 across the tree
+    size = (.72, .97, .92, .62)[band]          # round from above
+    lump = (hsh(int(u % 1 * min(P, 24)), s, P) % 100 / 100 - .5) * .3
+    edge = x - w - (P * (1 - size) / 3 if row else 0) - (hsh(row, s, 5) % 4 if w > 20 else 0)       # leafy, and in and out with the trees
+    if edge < 0:
+        return 0
+    if row and edge < max(1, P / 10):
+        return DEEP                            # looking down the side of the gap
+    if abs(c) > size + lump * .4:
+        return DEEP                            # between two trees
+    lit = (.12, .52, .86, .62)[band] - .55 * max(0, c * .8 + .1) - .25 * max(0, -c - .5) + lump            # the sun's up and to the left
+    if row and edge < P / 5:
+        lit -= .3
+    return LEAF_D if lit < .22 else LEAF if lit < .5 else LEAF_L if lit < .78 else LEAF_X
+
+
+half_img = [[roof_px(s, r, x) for x in range(256)] for s in range(8) for r in range(48)]
+roof_img, roof_pal = swap('canopy', [r[::-1] + r for r in half_img], roof_pal, slots=range(11, 16))
+ROOF_TILE = total
+roof = Tiles(ROOF_TILE)
+roof_rows = plane(roof_img, roof, 0xA000)      # palette 1, in front of the cars
+# the plane: canopy sets 4-7 at rows 0-191, the backdrop round its horizon at 192-319, then sets 0-3
+sky_rows = struct.pack('>1024H', *(v | 0x8000 for v in struct.unpack('>1024H', back_map[24 * 128:40 * 128])))
+roof_art = roof_rows[24 * 128:] + sky_rows + roof_rows[:24 * 128] + roof.pack()
+print('canopy: %d tiles of %d, %.1fKB' % (len(roof.data), 1344 - total, len(roof_art) / 1024))
+assert total + len(roof.data) <= 1344, 'too many different 8x8 tiles in the canopy: %d over' % (total + len(roof.data) - 1344)
+ROOF_AT = (0x40000 - len(roof_art)) & ~2047        # the end of Word RAM, after the cars' pictures
+open(OUT + '/roof.bin', 'wb').write(roof_art)
+
 # ---------------------------------------------------------------- car colours, 2-13: see gen_car.py
 car_pals = b''.join(struct.pack('>16H', *p) for p in car_palettes())
 hud_pal = [0, 0] + [0] * 12 + [md(7, 6, 1), md(7, 7, 7)]
@@ -282,10 +326,12 @@ AUTUMN = {ROAD_L: md(5, 3, 2), ROAD_D: md(4, 2, 1), RUT: md(3, 1, 1), GR_L: md(5
 WINTER = {ROAD_L: md(5, 6, 7), ROAD_D: md(4, 5, 6), RUT: md(3, 4, 5), EDGE_L: md(7, 7, 7), EDGE_D: md(6, 2, 2), GR_L: md(6, 7, 7), GR_D: md(5, 6, 7), GR_F: md(7, 7, 7), GR_X: md(4, 5, 7),
           RK_L: md(4, 4, 5), RK_D: md(3, 3, 4), WA_L: md(2, 4, 6), WA_D: md(1, 3, 5), FOAM: md(7, 7, 7), SAND: md(6, 6, 7),
           16: md(3, 4, 5), 17: md(4, 5, 6), 18: md(5, 5, 6), 19: md(6, 6, 6), 20: md(7, 6, 6), 21: md(6, 6, 7), 22: md(4, 5, 6), 23: md(3, 4, 4), 24: md(6, 7, 7)}
-LOOKS = {'TARMAC': (1, (GRAVEL, TARMAC), SUMMER), 'CHANGING': (1, (GRAVEL, TARMAC), AUTUMN), 'SNOW': (0, (SNOW, SNOW), WINTER)}
+FOREST = {GR_L: md(2, 3, 1), GR_D: md(1, 3, 1), GR_F: md(3, 4, 1), GR_X: md(1, 2, 1), FOAM: md(1, 3, 1), ROAD_L: md(5, 4, 2), ROAD_D: md(4, 3, 2), RUT: md(3, 2, 1),
+          21: md(1, 3, 2), 22: md(1, 2, 2), 23: md(1, 3, 1), 24: md(2, 3, 1), 25: md(1, 2, 1)}
+LOOKS = {'FOREST': (0, (GRAVEL, GRAVEL), FOREST), 'TARMAC': (1, (GRAVEL, TARMAC), SUMMER), 'CHANGING': (1, (GRAVEL, TARMAC), AUTUMN), 'SNOW': (0, (SNOW, SNOW), WINTER)}
 look_of = lambda name: LOOKS.get(name, (0, (GRAVEL, GRAVEL), {}))
-NAMES = ['FLAT RING', 'CRESTS', 'BANKS', 'ROADSIDE', 'MIX', 'TARMAC', 'CHANGING', 'SNOW']
-course_pals = b''.join(struct.pack('>32H', *p) for p in course_palettes([(n, pictures[look_of(n)[0]][2], back_pal, look_of(n)[2]) for n in NAMES]))
+NAMES = ['FLAT RING', 'CRESTS', 'BANKS', 'ROADSIDE', 'MIX', 'TARMAC', 'CHANGING', 'SNOW', 'FOREST']
+course_pals = b''.join(struct.pack('>32H', *p) for p in course_palettes([(n, pictures[look_of(n)[0]][2], roof_pal if n == 'FOREST' else back_pal, look_of(n)[2]) for n in NAMES]))
 
 blobs = [font, pictures[0][0].pack(), pictures[0][1], back.pack(), back_map, pictures[1][0].pack(), pictures[1][1], car_pals, struct.pack('>16H', *hud_pal),
          puffs[0], medal_tiles, struct.pack('>12H', *medal_pal), puffs[1], course_pals]
@@ -298,8 +344,8 @@ art = struct.pack('>%dI' % len(head), *head) + body
 print('art.bin %.1fKB of 64' % (len(art) / 1024))
 assert len(art) <= 65536
 open(OUT + '/art.bin', 'wb').write(art)
-open(OUT + '/art.h', 'w').write('#define ROAD_BASE %d\n#define BACK_BASE %d\n#define CAR_TILE %d\n'
-                                % (ROAD_BASE, BACK_BASE, CAR_TILE))
+open(OUT + '/art.h', 'w').write('#define ROAD_BASE %d\n#define BACK_BASE %d\n#define CAR_TILE %d\n#define ROOF_TILE %d\n#define ROOF_TILES %d\n#define ROOF_AT 0x%x\n'
+                                % (ROAD_BASE, BACK_BASE, CAR_TILE, ROOF_TILE, len(roof.data), ROOF_AT))
 
 # ---------------------------------------------------------------- courses: closed loops of 4m segments
 SEG = 4.0
@@ -347,8 +393,27 @@ COURSES = [  # name, points, segments, height(t) in metres, bank strength, roads
     ('TARMAC', RING, 240, waves((2.5, 2, .3)), 0, lambda t: 1),
     ('CHANGING', TWISTY, 280, waves((2, 3, .1)), 0, lambda t: int(t * 4) & 1),
     ('SNOW', RING, 260, waves((2.5, 3, .6), (.8, 7, 0)), 0, lambda t: int(t * 6) == 2 or int(t * 6) == 4),
+    ('FOREST', RING, 260, waves((3, 2, .1), (1, 5, .3)), 0, lambda t: 0),
 ]
 assert [c[0] for c in COURSES] == NAMES
+# the canopy: metres from the middle of the road to the trees, left and right, at points round the course (0-1). None: no trees
+CANOPY = {'FOREST': [(0, None), (.04, None), (.045, (11, 11)), (.10, (7, 7)), (.16, (6, 6)), (.20, (3, 3)), (.23, (1.8, 1.8)), (.25, (2, 2)), (.28, (6, 6)), (.33, (12, 7)),
+                     (.40, (7, 5)), (.45, (5, 5)), (.47, (5, 5)), (.475, None), (.53, None), (.535, (7, 7)), (.60, (4, 8)), (.66, (5, 4)), (.70, (2.2, 2.2)), (.76, (2.2, 2.2)),
+                     (.80, (7, 7)), (.86, (5, 5)), (.92, (9, 9)), (.95, (14, 14)), (.955, None), (1, None)]}
+
+
+def gaps(name, i, n):
+    pts = CANOPY.get(name)
+    if not pts:
+        return 255, 255
+    t = i / n
+    a, b = next((a, b) for a, b in zip(pts, pts[1:]) if a[0] <= t < b[0])
+    if a[1] is None or b[1] is None:
+        return 255, 255
+    k = (t - a[0]) / (b[0] - a[0])
+    return tuple(min(254, max(5, round(4 * (a[1][j] + (b[1][j] - a[1][j]) * k) * (.88 + .24 * (hsh(i, j, 77) % 100) / 100)))) for j in (0, 1))
+
+
 h = open(OUT + '/courses.h', 'w')
 for ci, (name, pts, n, hf, bank, sf) in enumerate(COURSES):
     p = spline(pts, n)
@@ -359,14 +424,15 @@ for ci, (name, pts, n, hf, bank, sf) in enumerate(COURSES):
     h.write('static const Seg course%d[] = {\n' % ci)
     for i in range(n):
         b = max(-64, min(64, round(bank * 64 * smooth[i] / .16)))
-        h.write('{%d,%d,%d,%d,%d,%d,0},\n' % (round(p[i][0] * 128), round(p[i][1] * 128), round(hf(i / n) * 128),
-                                              (round(head[i] * 65536 / (2 * math.pi)) + 32768) % 65536 - 32768, b, int(sf(i / n))))
+        h.write('{%d,%d,%d,%d,%d,%d,{%d,%d}},\n' % ((round(p[i][0] * 128), round(p[i][1] * 128), round(hf(i / n) * 128),
+                                              (round(head[i] * 65536 / (2 * math.pi)) + 32768) % 65536 - 32768, b, int(sf(i / n))) + gaps(name, i, n)))
     h.write('};\n')
-h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d,{%d,%d}}' % ((i, c[2]) + look_of(c[0])[1]) for i, c in enumerate(COURSES)))
+h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d,{%d,%d},%d}' % ((i, c[2]) + look_of(c[0])[1] + (c[0] in CANOPY,)) for i, c in enumerate(COURSES)))
 h.write('static const s16 sintab[1024] = {%s};\n' % ','.join(str(round(16384 * math.sin(i * math.pi / 512))) for i in range(1024)))
 h.write('static const u16 sectab[257] = {%s};\n' % ','.join(str(round(4096 * min(15.9, 1 / max(.01, math.cos(i * math.pi / 512))))) for i in range(257)))
 h.write('static const u16 atantab[257] = {%s};\n' % ','.join(str(round(math.atan(i / 256) * 32768 / math.pi)) for i in range(257)))
+h.write('static const u16 recip[512] = {%s};\n' % ','.join(str(round(65536 / max(i, 2))) for i in range(512)))
 h.write('static const s16 rowtab[257] = {%s};\n' % ','.join(str(max(2, w) + 2 if w <= 44 else 127 if w == 256 else min(126, 46 + (w - 44) // 2)) for w in range(257)))
 h.close()
-open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const u8 course_picture[] = {%s};\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'
-    % (len(COURSES), len(CARS), ','.join(str(look_of(c[0])[0]) for c in COURSES), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c.name for c in CARS), ','.join('"%s"' % c.code for c in CARS)))
+open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const u8 course_picture[] = {%s}, course_roof[] = {%s};\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'
+    % (len(COURSES), len(CARS), ','.join(str(look_of(c[0])[0]) for c in COURSES), ','.join(str(int(c[0] in CANOPY)) for c in COURSES), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c.name for c in CARS), ','.join('"%s"' % c.code for c in CARS)))

@@ -3,8 +3,8 @@
    Heading 0 is +z, positive turns right. Road rows: see tools/gen_game.py. */
 #include "shared.h"
 
-typedef struct { s32 x, z; s16 y, head; s8 bank; u8 side; u16 pad; } Seg;     /* one 4m piece of centreline */
-typedef struct { const Seg *seg; u16 n; u8 surf[2]; } Course;      /* surf: what each of its looks is: GRAVEL... */
+typedef struct { s32 x, z; s16 y, head; s8 bank; u8 side, gap[2]; } Seg;     /* one 4m piece of centreline; gap: to the canopy's edge, left and right, 1/4 m */
+typedef struct { const Seg *seg; u16 n; u8 surf[2], roof; } Course;      /* surf: what each of its looks is: GRAVEL...; roof: it has a canopy */
 enum { GRAVEL, TARMAC, SNOW };
 #include "courses.h"
 
@@ -78,7 +78,9 @@ static u16 tun = T_TURN;
    ROLL  how fast it must be going sideways to roll when it lands hard, in 5km/h; 0: never
    PACE  how fast the rivals go, in 32nds
    MASS  our weight when we touch one, in eighths of both cars' together: 4 is the same, more is heavier
-   KNOK  how much a knock turns a rival */
+   KNOK  how much a knock turns a rival
+   ROOF  how high the canopy is, in quarter metres
+   GAP   how wide the gap in it is, in eighths of what the course says */
 #define OWN(t) (OWNED >> (t) & 1)       /* is this setting each car's own? */
 #define OWNED (1UL << T_TURN | 1UL << T_BODY | 1UL << T_GRIP | 1UL << T_KEEP | 1UL << T_PUSH | 1UL << T_NOSE | 1UL << T_ROLL | 1UL << T_LAG | 1UL << T_GAS | 1UL << T_LIFT | 1UL << T_TARM | 1UL << T_SNOW | 1UL << T_PULL | 1UL << T_MASS)
 static u16 cars[NCARS][T_COUNT] = {
@@ -102,10 +104,10 @@ static const u8 rival_pace[NCARS][3] = {                         /* tarmac only 
 static u16 *my = cars[0];        /* the settings of the car being moved, and its body */
 static const Model *body = models;
 static void this_car(void) { my = cars[car]; body = &models[car]; }
-/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL LAG GAS LIFT TARM SNOW PULL PACE MASS KNOK CARS AUTO */
-static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,   0,   0,   0,  32,   0,   4,   2,   0 };
-static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30, 40, 16,  16,  60,  60,  16,  48,   7,   8,   2,   1 };
-static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  0,  0,   0,   2,   2,   4,  16,   1,   0,   1,   0 };
+/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL LAG GAS LIFT TARM SNOW PULL PACE MASS KNOK ROOF GAP CARS AUTO */
+static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,   0,   0,   0,  32,   0,   4,  12,   8,   2,   0 };
+static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30, 40, 16,  16,  60,  60,  16,  48,   7,   8,  20,  20,   2,   1 };
+static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  0,  0,   0,   2,   2,   4,  16,   1,   0,   0,   2,   1,   0 };
 static __attribute__((noinline)) u16 *tuning(u16 t) { return OWN(t) ? &cars[car][t] : &val[t]; }
 static u16 next_car(u16 c) { return c == NCARS - 1 ? 0 : c + 1; }
 
@@ -490,7 +492,7 @@ static __attribute__((noinline)) void view(void) {
 }
 
 static u16 player(void) { return split_on ? who : 0; }
-static s16 tilt_set(void) { return split_on ? 0 : val[T_TILT]; }
+static s16 tilt_set(void) { return split_on || co->roof ? 0 : val[T_TILT]; }
 
 /* what road.s works from; its offsets are at the top of that file */
 typedef struct {
@@ -500,9 +502,14 @@ typedef struct {
     s16 pz, px, py, pw, pfit; u16 side;
     s16 nz, nx, ny, nw, top;
     const s16 *sines;
+    struct Spot *spot;
 } Road;
 static Road rd;
-void road_loop(Road *r);
+/* where road.s put each piece: across and down the screen, 1/16 pixel; pixels a metre, 8.8; how many pieces from the first */
+typedef struct Spot { s16 x, y, scale, i; const Seg *seg; } Spot;
+static Spot spots[64];
+static u16 roofed;               /* this course has a canopy */
+void road_loop(Road *r), road_loop_roofed(Road *r);
 
 /* A stretch of road that doesn't simply fit the plane: near, wide, or off to one side. */
 void odd_strip(Road *r) {
@@ -546,7 +553,10 @@ void odd_strip(Road *r) {
     }
 }
 
+#include "roof.h"
+
 static __attribute__((noinline)) void road(void) {
+    roofed = co->roof && !split_on;
     s16 k = seg - 5;
     if (k < 0) k += co->n;
     rd.seg = &co->seg[k]; rd.hgt = &height[k]; rd.seg0 = co->seg; rd.end = &co->seg[co->n]; rd.len = (u32)co->n * sizeof(Seg);
@@ -555,15 +565,17 @@ static __attribute__((noinline)) void road(void) {
     rd.turn = -(s16)(mulu(yaw, 1536) >> 16);                     /* the backdrop slides with the view */
     rd.bottom = rd.y = bank_now && tilt_set() ? 256 : VIEW_END;
     rd.set = rd.i = rd.pz = 0; rd.pfit = 2; rd.side = val[T_SIDE];
-    road_loop(&rd);
+    rd.spot = spots;
+    if (roofed) road_loop_roofed(&rd); else road_loop(&rd);
 
     s16 y = rd.y;
     s16 lasthx = y < rd.bottom ? lhs[y * 2 + 1] : 0, *v = &lvs[y], *h = &lhs[y * 2];
-    s16 sky = split_on ? 130 : 2;                                /* rows 2 and 3, with 0 and 1 spare (gen_game.py). Split: sky-coloured rows, as there's no backdrop */
+    s16 sky = split_on || roofed ? 130 : 2;                                /* rows 2 and 3, with 0 and 1 spare (gen_game.py). Split: sky-coloured rows, as there's no backdrop */
     for (; y > VIEW_TOP; ) { y--; *--v = sky - y; *--h = lasthx; *--h = rd.turn; }   /* sky: the see-through rows */
 
     /* the backdrop's horizon is at row 256 of its plane */
     inf.sky[0] = 256 - (hor >> 4);
+    if (roofed) roof(rd.y);
 }
 
 static void tilt(void) {
@@ -572,6 +584,11 @@ static void tilt(void) {
     inf.mode = split_on ? M_SPLIT : k ? M_TILT : M_FLAT;
     if (split_on) {                                              /* each player's half is 160 wide */
         half_lines(&FR->vst[who], &FR->hs[VIEW_TOP * 2 + who], &lvs[VIEW_TOP], &lhs[VIEW_TOP * 2], who ? 80 : -80);
+        return;
+    }
+    if (roofed && !show) {
+        inf.mode = M_ROOF;
+        both_planes(FR->vst, &avs[VIEW_TOP], &lvs[VIEW_TOP]);
         return;
     }
     if (!k) {

@@ -7,7 +7,7 @@ Drives the autopilot round every course, and calls the real road() from build/su
 Zero wait states assumed, so real time is a little longer.
 """
 import os, subprocess, sys
-W = os.path.expanduser('~/megarally-build/gen/')
+W = os.path.expanduser(os.environ.get('WORK', '~/megarally-build') + '/gen/')
 TOOL = os.path.expanduser('~/ascent-harness/bin/m68kcall')
 REF = os.path.expanduser('~/megarally-road.ref')
 sym = {l.split()[2]: int(l.split()[0], 16) for l in open(W + 'sub.sym')}
@@ -23,7 +23,7 @@ def run(c):
         if i % 5 == 4:
             calls.append('0 @%x=%04x !step' % (sym['heading'], (i * 2621) & 0xFFFF))
         calls += ['0 !view', '0 !road']
-    out = subprocess.run([TOOL, '--load-addr', '0x10000', '--out', '%x:%x' % (sym['lvs'] + 64, 352), '--out', '%x:%x' % (sym['lhs'] + 128, 704),
+    out = subprocess.run([TOOL, '--load-addr', '0x10000', '--out', '%x:%x' % (sym['lvs'] + 64, 352), '--out', '%x:%x' % (sym['lhs'] + 128, 704), '--out', '%x:%x' % (sym['avs'] + 64, 352),
                           W + 'sub.bin', W + 'sub.sym', 'road'], input='\n'.join(calls) + '\n', capture_output=True, text=True)
     if out.returncode:
         sys.exit(out.stderr)
@@ -33,7 +33,8 @@ def run(c):
     print('course %d: road %.2fms average, %.2fms worst' % (c, sum(cyc) / len(cyc) / 12500, max(cyc) / 12500))
     return [r.split('|', 1)[1] for r in pick]
 from concurrent.futures import ThreadPoolExecutor
-got = [r for x in ThreadPoolExecutor(5).map(run, range(5)) for r in x]
+# 8 has the canopy
+got = [r for x in ThreadPoolExecutor(6).map(run, (0, 1, 2, 3, 4, 8)) for r in x]
 if sys.argv[1:] == ['save']:
     open(REF, 'w').write('\n'.join(got))
     print('saved', len(got), 'frames')
@@ -47,6 +48,11 @@ else:
     for i in bad:
         a, b = ref[i].split(), got[i].split()
         for l in range(176):
+            ra, rb = (sg(w(v[2])[l]) for v in (a, b))         # the canopy: its row, and across
+            xa, xb = (sg(w(v[1])[l * 2]) for v in (a, b))
+            if ra != rb or xa != xb:
+                lines += 1
+                print('frame', i, 'line', l + 32, 'canopy row', ra + l + 32, 'now', rb + l + 32, 'across', xa, 'now', xb) if lines < 30 else 0
             dv, dh = sg(w(b[0])[l] - w(a[0])[l]), sg(w(b[1])[l * 2 + 1] - w(a[1])[l * 2 + 1])
             row = (sg(w(a[0])[l]) + l + 32) & 127
             if row == 127 and not dv:

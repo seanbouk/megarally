@@ -23,6 +23,7 @@
 #define SHADE_TILE (CLEAR_TILE + 1)   /* the two cars' shadows, 32 tiles each */
 #define PUFF_TILE (SHADE_TILE + 64)   /* dirt in the air: 4 tiles each */
 #define MEDAL_TILE (PUFF_TILE + 48)   /* gold, silver, bronze, none: 4 tiles each */
+                                      /* then ROOF_TILE, the canopy */
 #define V_HS    0xA800
 #define V_SPR   0xAC00
 #define V_WIN   0xB000
@@ -89,12 +90,22 @@ static void clear_window(void) {
     for (u16 i = 0; i < 64 * 28; i++) VDATA = 0xE000;
 }
 
-static u16 road_now;                 /* which road picture is loaded */
-static void load_road(u16 picture) {
+static u16 road_now, roof_now;       /* which road picture is loaded; whether plane A has the canopy on it */
+/* The road normally has priority, and the cars too. On a course with a canopy the canopy has it instead, so it's in front of the cars */
+static void load_road(u16 picture, u16 roof) {
     static const u8 tiles[2] = { 1, 5 }, map[2] = { 2, 6 }, dirt[2] = { 9, 12 };
-    road_now = picture;
+    road_now = picture; roof_now = roof;
     put(VRAM((u32)ROAD_BASE * 32), tiles[picture]);
-    put(VRAM((u32)V_B), map[picture]);
+    u32 len; const u16 *p = (const u16 *)blob(map[picture], &len);
+    VCTRL32 = VRAM((u32)V_B);
+    for (len >>= 1; len; len--) VDATA = roof ? *p++ & 0x7FFF : *p++;
+    if (roof) {
+        p = (const u16 *)(WORDRAM + ROOF_AT);
+        VCTRL32 = VRAM((u32)V_A);
+        for (u16 i = 0; i < 4096; i++) VDATA = *p++;
+        VCTRL32 = VRAM((u32)ROOF_TILE * 32);
+        for (u16 i = 0; i < ROOF_TILES * 16; i++) VDATA = *p++;
+    } else put(VRAM((u32)V_A), 4);
     put(VRAM((u32)PUFF_TILE * 32), dirt[picture]);
 }
 
@@ -107,9 +118,8 @@ static void setup(void) {
     VCTRL32 = VSRAM(0);
     for (u16 i = 0; i < 40; i++) VDATA = 0;
     put(VRAM(0L), 0);
-    load_road(0);
+    load_road(0, 0);
     put(VRAM((u32)BACK_BASE * 32), 3);
-    put(VRAM((u32)V_A), 4);
     put(CRAM(96), 8);
     put(VRAM((u32)MEDAL_TILE * 32), 10);
     VCTRL32 = VRAM((u32)MASK_TILE * 32);
@@ -227,10 +237,8 @@ static u16 menu(void) {             /* 1: tests wanted */
         at(1, 2); str(bests.state == SAVE_FULL ? "NOT SAVING: THE BACKUP RAM IS FULL" :
                       bests.state == SAVE_NONE ? "NOT SAVING: NO BACKUP RAM" : "NOT SAVING: BACKUP RAM NOT FORMATTED");
     }
-    at(3, 24); str("D-PAD CHOOSE   START DRIVE");
-    at(3, 25); str("B GO   A BRAKE   C HANDBRAKE");
-    at(3, 26); str("SETTINGS: X NEXT  Y LESS  Z MORE");
-    at(3, 27); str("START BACK HERE   C HERE: TESTS");
+    at(1, 26); str("START DRIVE AND BACK   C TESTS");
+    at(1, 27); str("B GO  A BRAKE  C HANDBRAKE  XYZ TUNE");
     grid();
     VCTRL = 0x8174;
     for (;;) {
@@ -255,7 +263,7 @@ static void nth(u16 p) {                         /* 3 letters */
 }
 
 static void hud(const Info *f) {
-    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "LAG ", "GAS ", "LIFT", "TARM", "SNOW", "PULL", "PACE", "MASS", "KNOK", "CARS", "AUTO" };
+    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "LAG ", "GAS ", "LIFT", "TARM", "SNOW", "PULL", "PACE", "MASS", "KNOK", "ROOF", "GAP ", "CARS", "AUTO" };
     /* tilted views are short of time: a quarter each frame in turn */
     static u16 turn;
     turn++;
@@ -292,17 +300,17 @@ static void hud_show(const Info *f) {
 
 /* the sprite table: the mask first (it must win), then 16 strips of 8 pixels a car */
 static void sprites(const Info *f) {
-    u16 *s = spr, n = 1;
+    u16 *s = spr, n = 1, front = f->mode == M_ROOF ? 0 : 0x8000;       /* under the canopy, or in front of everything */
     if (f->mode == M_TILT) for (u16 i = 0; i < 6; i++) {        /* column scrolling garbles the left 16 pixels: hide them */
         *s++ = 128 + VIEW_TOP + i * 32; *s++ = 7 << 8 | n++; *s++ = 0xE000 | MASK_TILE; *s++ = 128;
     }
 #define PUFFS_IN(c, from, to) for (u16 i = from; i < to; i++) { \
-        *s++ = f->puff[c][i].y + 128; *s++ = 5 << 8 | n++; *s++ = 0x8000 + PUFF_TILE + f->puff[c][i].tile; *s++ = f->puff[c][i].x + 128; }
+        *s++ = f->puff[c][i].y + 128; *s++ = 5 << 8 | n++; *s++ = front + PUFF_TILE + f->puff[c][i].tile; *s++ = f->puff[c][i].x + 128; }
     if (f->mode != M_SPLIT) PUFFS_IN(0, 0, f->near[0])
     for (u16 j = 0; j < 2; j++) {                                /* ours first, so it covers the rival, unless that's nearer */
         u16 c = j ^ f->car[1].over, tall = f->car[c].tall;
         if (!f->car[c].show) continue;
-        u16 y = f->car[c].y + 128, x = f->car[c].x + 128, t = (c ? 0xE000 : 0xC000) + CAR_TILE + c * 64;
+        u16 y = f->car[c].y + 128, x = f->car[c].x + 128, t = front + (c ? 0x6000 : 0x4000) + CAR_TILE + c * 64;
         for (u16 i = 0; i < 8; i++, x += 8, t += 8) {
             *s++ = y;      *s++ = (tall < 4 ? tall - 1 : 3) << 8 | n++; *s++ = t;     *s++ = x;
             if (tall < 5) continue;
@@ -310,7 +318,7 @@ static void sprites(const Info *f) {
         }
     }
     for (u16 c = 0; c < 2; c++) if (f->car[c].show == 1 && f->car[c].tall == 8) for (u16 i = 0; i < 2; i++) {        /* the shadows, behind both */
-        *s++ = f->car[c].shade_y + 128; *s++ = 15 << 8 | n++; *s++ = 0xE000 + SHADE_TILE + c * 32 + i * 16; *s++ = f->car[c].x + 128 + i * 32;
+        *s++ = f->car[c].shade_y + 128; *s++ = 15 << 8 | n++; *s++ = front + 0x6000 + SHADE_TILE + c * 32 + i * 16; *s++ = f->car[c].x + 128 + i * 32;
     }
     if (f->mode != M_SPLIT) PUFFS_IN(0, f->near[0], f->puffs[0])
     else for (u16 c = 0; c < 2; c++) PUFFS_IN(c, 0, f->puffs[c])                          /* last: the cars and shadows already fill the 20 sprites a line can have */
@@ -331,7 +339,8 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
     VCTRL = 0x8C89;                                 /* shadow mode: colour 15 of palette 3 darkens what's behind a sprite */
     VCTRL = 0x8134; VCTRL = 0x9204;                 /* window: top 4 rows only */
     clear_window();
-    if (course_picture[sel_course] != road_now) load_road(course_picture[sel_course]);
+    u16 roof = course_roof[sel_course] && !kind;
+    if (course_picture[sel_course] != road_now || roof != roof_now) load_road(course_picture[sel_course], roof);
     VCTRL32 = CRAM(0); for (u16 i = 0; i < 32; i++) VDATA = course_pals[sel_course][i];
     u16 rival = sel_car == NCARS - 1 ? 0 : sel_car + 1, other = rival == NCARS - 1 ? 0 : rival + 1;
     look = 0;
@@ -362,7 +371,7 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
                 look = info.look; const u16 *p = car_pals[look ? other : rival];
                 VCTRL32 = CRAM(96 + 4); for (u16 i = 2; i < 14; i++) VDATA = p[i];
             }
-            if (mode == M_SPLIT) copy_longs(vst_table, w->vst, VS_N);
+            if (mode >= M_SPLIT) copy_longs(vst_table, w->vst, VS_N);
             else if (mode == M_TILT) copy_longs(vst_table, w->vst, TILT_N * 10);
             else copy_longs(vs_table, w->vs, VS_N / 2);
             dma((u32)w->hs + 2, V_HS, 448);         /* first word is stale on Word RAM DMA: line 0, unseen */
@@ -372,7 +381,7 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
             }
             give_wordram();                         /* hand Word RAM back */
             first = 0;
-            if (mode != M_SPLIT) {
+            if (mode < M_SPLIT) {
                 VCTRL = 0x8F04;                     /* registers first: writing one loses the address */
                 VCTRL32 = VSRAM(0);
                 if (mode == M_TILT) for (u16 c = 0; c < 20; c++) VDATA = f->sky[c];
@@ -390,9 +399,9 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
         if (first) continue;
         /* arm the line interrupts for this frame */
         VCTRL = mode == M_TILT ? 0x8B07 : 0x8B03;
-        VCTRL = mode == M_TILT ? 0x8F04 : mode == M_SPLIT ? 0x8F02 : 0x8F00;        /* flat: every write goes to the same scroll value */
+        VCTRL = mode == M_TILT ? 0x8F04 : mode >= M_SPLIT ? 0x8F02 : 0x8F00;        /* flat: every write goes to the same scroll value */
         hint_ptr = (u16)(u32)vs_table; hint_tilt_ptr = (u16)(u32)vst_table; hint_split_ptr = (u32)vst_table;
-        hint_next = (u16)(u32)(mode == M_TILT ? hint_tilt : mode == M_SPLIT ? hint_split : hint_flat);
+        hint_next = (u16)(u32)(mode == M_TILT ? hint_tilt : mode >= M_SPLIT ? hint_split : hint_flat);
         hint_rate = mode == M_TILT ? 0x8A01 : 0x8A00;
         {   /* the line we were ready by, counting on from 224; the picture starts at line 16, which is 105 */
             u16 v = HV >> 8;

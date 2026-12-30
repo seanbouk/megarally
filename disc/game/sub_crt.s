@@ -142,6 +142,18 @@ copy_vs:
         .endr
         rts
 
+| void both_planes(s16 *dst, const s16 *a, const s16 *b): 176 lines' values for plane A and plane B
+        .globl  both_planes
+both_planes:
+        move.l  %a2,-(%sp)
+        movem.l 8(%sp),%a0-%a2
+        .rept   176
+        move.w  (%a1)+,(%a0)+
+        move.w  (%a2)+,(%a0)+
+        .endr
+        move.l  (%sp)+,%a2
+        rts
+
 | ---- the graphics chip's job queue (paper.h). A job: map, buffer's height, start, offset, width, height, trace
         .globl  chip_done, chip_kick
 chip_done:                              | level 1 interrupt: a job has finished

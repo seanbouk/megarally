@@ -20,7 +20,8 @@ void half_lines(s16 *a, s16 *b, const s16 *c, const s16 *d, s16 e) { (void)a; (v
 void copy_vs(s16 *d, const s16 *s) { (void)d; (void)s; } void copy_hs(s16 *d, const s16 *s) { (void)d; (void)s; }
 void split(s16 *a, s16 *b, const s16 *c) { (void)a; (void)b; (void)c; }
 s32 bram(u16 what, const void *a0, const void *a1) { (void)what; (void)a0; (void)a1; return -1; } u16 bram_d1;
-void fill_lines(Lines *p) { (void)p; } void road_loop(Road *r) { (void)r; }
+s16 roof_loop(Roof *r) { (void)r; return VIEW_TOP; } void both_planes(s16 *d, const s16 *a, const s16 *b) { (void)d; (void)a; (void)b; }
+void fill_lines(Lines *p) { (void)p; } void road_loop(Road *r) { (void)r; } void road_loop_roofed(Road *r) { (void)r; }
 
 #define KMH(u) ((u) * 50 * 3.6 / 4096)
 static double way_now(void) { return atan2(vx, vz) * 180 / M_PI; }

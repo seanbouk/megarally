@@ -29,9 +29,11 @@ $CC -c game/hot.s -o gen/hot.o
 $CC -c game/sub.c -o gen/sub.o
 $CC -c game/sub_crt.s -o gen/sub_crt.o
 $CC -c game/road.s -o gen/road.o
+$CC -c game/road.s -Wa,--defsym,CANOPY=1 -o gen/road_roofed.o
+$CC -c game/roof.s -o gen/roof.o
 for x in main:hot sub:sub_crt; do
   n=${x%%:*}
-  ${P}ld -z noexecstack -T game/$n.ld -o gen/$n.elf gen/${x##*:}.o gen/$n.o $([ $n = sub ] && echo gen/road.o)
+  ${P}ld -z noexecstack -T game/$n.ld -o gen/$n.elf gen/${x##*:}.o gen/$n.o $([ $n = sub ] && echo gen/road.o gen/road_roofed.o gen/roof.o)
   ${P}objcopy -O binary gen/$n.elf gen/$n.bin
   ${P}nm -n gen/$n.elf > gen/$n.sym
   echo "$n.bin: $(stat -c %s gen/$n.bin) bytes"
@@ -44,6 +46,10 @@ assert len(m) <= 0x7000, 'main program too big'
 a = open('gen/art.bin', 'rb').read()
 assert len(a) <= 0x10000, 'art too big'
 g = m.ljust(0x8000, b'\0') + open('gen/maps.bin', 'rb').read().ljust(0x8000, b'\0') + a.ljust(0x10000, b'\0') + open('gen/stamps.bin', 'rb').read()
+roof = open('gen/roof.bin', 'rb').read()          # the canopy, at the end: ROOF_AT in art.h
+at = int(open('gen/art.h').read().split('ROOF_AT ')[1], 16)
+assert len(g) <= at, "the cars' pictures run into the canopy's: %d bytes over" % (len(g) - at)
+g = g.ljust(at, b'\0') + roof
 open('disc_root/GAME.BIN', 'wb').write(g)
 PY
 cp gen/sub.bin disc_root/SUB.BIN

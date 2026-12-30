@@ -33,13 +33,19 @@
         .equ    NW, 70
         .equ    TOP, 72
         .equ    SINTAB, 74
+        .equ    SPOT, 78                | where to note the pieces for the canopy
         .equ    OUTSIDE, 4000           | 250 pixels from the middle
         .equ    WIDEST, 2               | no more than 4 times as wide as square on: a bend doesn't stay sideways for long
 
         .text
-| void road_loop(Road *r)
+| void road_loop(Road *r), and road_loop_roofed for a course with a canopy
+        .ifdef  CANOPY
+        .globl  road_loop_roofed
+road_loop_roofed:
+        .else
         .globl  road_loop
 road_loop:
+        .endif
         move.l  4(%sp),%a0
         movem.l %d2-%d7/%a2-%a6,-(%sp)
         move.l  %a0,%a6
@@ -93,6 +99,15 @@ piece:
         lsl.l   #5,%d3
         swap    %d3
         add.w   HOR(%a6),%d3            | d3: down the screen, 1/16 pixel
+        .ifdef  CANOPY                  | note each piece for roof.s. Built twice, as BANKS and MIX can't spare even a test
+        move.l  SPOT(%a6),%a3
+        move.w  %d0,(%a3)+
+        move.w  %d3,(%a3)+
+        move.w  %d1,(%a3)+
+        move.w  I(%a6),(%a3)+
+        move.l  %a5,(%a3)+
+        move.l  %a3,SPOT(%a6)
+        .endif
         move.w  10(%a5),%d4             | the road's angle to us widens it across the screen
         sub.w   YAW(%a6),%d4
         bpl.s   4f
