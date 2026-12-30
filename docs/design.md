@@ -134,7 +134,7 @@ carry different verges, and the roadside can switch between drawn variants as th
 
 ## Canopy / top layer
 **Built 30 December as FOREST, not the way the notes below say.** Third version: a carpet of overlapping treetops, with the skew reversed in the art as Sean
-asked (how-it-works.md, "The canopy"). Measured (Genesis Plus GX, about 1,500 frames): the road and canopy take 10.3ms of sub CPU, main CPU 44%, no dropped
+asked (how-it-works.md, "The canopy"), and trunks and branches showing between them. Sean: "this is the system". Measured (Genesis Plus GX, about 1,500 frames): the road and canopy take 10.3ms of sub CPU, main CPU 44%, no dropped
 frames on autopilot alone or with rivals, 63 when thrown about (MIX: 143). No tilt on the same course.
 Open: what happens when the car goes into the trees. For now it disappears under them. Not tried: pines and buildings.
 

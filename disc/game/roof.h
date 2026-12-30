@@ -57,7 +57,7 @@ static __attribute__((noinline)) void roof(s16 top) {            /* top: the roa
         }
         if (t) {                                                 /* from the bottom line up. The strip's rows are spread over the whole height, on the screen or not */
             s16 high = base && base - real < t->most ? base - real : t->most, row = t->row - (y - 1);
-            for (s16 low = y - real - high, last = row + t->tall - 1; low > 0 && n > 0; low--, n--, row++) { *--v = last++; hs -= 2; *hs = x; }        /* under them: just shade */
+            for (s16 low = y - real - high, last = t->stem - (y - 1); low > 0 && n > 0; low--, n--, row++) { *--v = last++; hs -= 2; *hs = x; }        /* under them: just trunks */
             u16 step = divu((u32)t->tall << 8, high);            /* rows a line, 8.8 */
             u16 at = mulu(step, first + n - 1 - real) + (step >> 1);
             for (; n > 0; n--) { *--v = row++ + (at >> 8); at -= step; hs -= 2; *hs = x; }

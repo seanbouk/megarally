@@ -208,26 +208,27 @@ BACK_BASE = ROAD_BASE + road_tiles
 back = Tiles(BACK_BASE)
 back_map = plane(back_img, back, 0x2000)      # low priority, palette 1
 CAR_TILE = BACK_BASE + len(back.data)
+assert not any(10 in r for r in back_img), 'the backdrop can only use colours 1-9: 10 is the forest\'s bark'
 total = CAR_TILE + 128 + 8 + 1 + 64 + 48 + 16     # two cars, 8 black mask tiles, one clear one, two shadows, 12 bits of dirt, 4 medals
 print('tiles: road %d and %d, backdrop %d, total with cars %d of 1344' % (len(pictures[0][0].data), len(pictures[1][0].data), len(back.data), total))
 assert total <= 1344, 'too many different 8x8 tiles in the road and backdrop: %d over' % (total - 1344)
 
 # ---------------------------------------------------------------- the trees over the road, on the backdrop's plane: see roof.h
-# The picture's made by tools/canopy.py, which also has its layout. Colours 11-15 only: the rest are the backdrop's.
+# The picture's made by tools/canopy.py, which also has its layout. Colours 10-15 only: the rest are the backdrop's.
 def plain_trees():                             # if it's missing: plain green humps
     img = [[0] * 512 for _ in range(384)]
     for w, h, y0 in canopy.STRIPS:
         for which, x, size in canopy.row_of_trees(w)[1]:
             for y in range(h):
                 for i in range(size):
-                    d = (y + .5) / h - ((i + .5) / size * 2 - 1) ** 2 - which * .2
+                    d = (y + .5) / h - ((i + .5) / size * 2 - 1) ** 2 - (which != 'B') * .2
                     if d > 0 and x + i < 256:
-                        img[y0 + y][256 + x + i] = img[y0 + y][255 - x - i] = max(11, 15 - int(d * 5))
+                        img[y0 + y][256 + x + i] = img[y0 + y][255 - x - i] = max(11, 15 - int(d * 5)) if which != 'T' else 10
     return img
 
 
-roof_pal = back_pal[:11] + [md(0, 1, 1), md(0, 2, 1), md(1, 3, 1), md(3, 4, 1), md(5, 6, 2)]
-roof_img, roof_pal = swap('canopy', plain_trees(), roof_pal, slots=range(11, 16))
+roof_pal = back_pal[:10] + [md(3, 2, 1), md(0, 1, 1), md(0, 2, 1), md(1, 3, 1), md(3, 4, 1), md(5, 6, 2)]
+roof_img, roof_pal = swap('canopy', plain_trees(), roof_pal, slots=range(10, 16))
 ROOF_TILE = total
 roof = Tiles(ROOF_TILE)
 roof_rows = plane(roof_img, roof, 0xA000)      # palette 1, in front of the cars
@@ -417,7 +418,7 @@ h.write('static const u16 sectab[257] = {%s};\n' % ','.join(str(round(4096 * min
 h.write('static const u16 atantab[257] = {%s};\n' % ','.join(str(round(math.atan(i / 256) * 32768 / math.pi)) for i in range(257)))
 h.write('#define CLEAR_ROW %d\n' % ((320 + canopy.CLEAR_ROW) % 512))
 nearest = [min(canopy.STRIPS, key=lambda s: abs(s[0] - w)) for w in range(0, canopy.STRIPS[-1][0] + 1, 4)]
-open(OUT + '/strips.h', 'w').write('#define NSTRIPS %d\nstatic const Strip strips[] = {%s};\n' % (len(nearest), ','.join('{%d,%d,%d}' % ((320 + y) % 512, h, canopy.height(w)) for w, h, y in nearest)))
+open(OUT + '/strips.h', 'w').write('#define NSTRIPS %d\nstatic const Strip strips[] = {%s};\n' % (len(nearest), ','.join('{%d,%d,%d,%d}' % ((320 + y) % 512, h, canopy.height(w), (320 + canopy.STEMS.get(w, canopy.CLEAR_ROW)) % 512) for w, h, y in nearest)))
 h.write('static const s16 rowtab[257] = {%s};\n' % ','.join(str(max(2, w) + 2 if w <= 44 else 127 if w == 256 else min(126, 46 + (w - 44) // 2)) for w in range(257)))
 h.close()
 open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const u8 course_picture[] = {%s}, course_roof[] = {%s};\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'

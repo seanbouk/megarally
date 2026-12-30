@@ -39,7 +39,10 @@ work starts at the vblank interrupt (line 224), not at line 208.
   pieces, so rows are 8m and then 16m apart.
 - Plane A holds 34 strips, each a row of crowns drawn as they look from the car, one for every 4 pixels of gap (8 for the nearest). Trees grow
   with the gap. `roof.h` picks the nearest strip for each row and stretches it up and down only, so nothing slants and the next strip is never far off.
-  A strip has a most it stretches (`most`), so the nearest row doesn't grow as it leaves the screen.
+  A strip has a most it stretches (`most`), so the nearest row doesn't grow as it leaves the screen. Below that it repeats one row of just trunks (`stem`).
+- Each row has a few spaces (`ROW` in `canopy.py`) where the trunk and branches of a tree behind show, with the ground between them. Bark is colour 10 of the
+  backdrop's palette, so the backdrop can't use 10 (the build checks).
+- Strips start on multiples of 8 rows where they can, or they can't share tiles: it saved 60.
 - Each piece of the course says how far its trees are from the middle of the road, left and right (`gap` in `Seg`, quarter metres, 255 for none; `CANOPY`
   in `gen_game.py`). Keep it about 3 to 6.5m: tree size goes with it. Some rows stand a little further back, so trees don't line up.
 - When the gap's too wide for a strip, or would come round the plane to the other side, the edge we can see is kept where it is.
