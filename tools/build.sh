@@ -46,7 +46,7 @@ a = open('gen/art.bin', 'rb').read()
 assert len(a) <= 0x10000, 'art too big'
 g = m.ljust(0x8000, b'\0') + open('gen/maps.bin', 'rb').read().ljust(0x8000, b'\0') + a.ljust(0x10000, b'\0') + open('gen/stamps.bin', 'rb').read()
 roof = open('gen/roof.bin', 'rb').read()          # the canopy, at the end: ROOF_AT in art.h
-at = int(open('gen/art.h').read().split('ROOF_AT ')[1], 16)
+at = int(open('gen/art.h').read().split('ROOF_AT ')[1].split()[0], 16)
 assert len(g) <= at, "the cars' pictures run into the canopy's: %d bytes over" % (len(g) - at)
 g = g.ljust(at, b'\0') + roof
 open('disc_root/GAME.BIN', 'wb').write(g)

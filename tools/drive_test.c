@@ -150,6 +150,33 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
         }
         return 0;
     }
+    if (part == 8) {                    /* into the trees at every angle and speed, from every piece that has them */
+        for (u16 k = 0; k < sizeof courses / sizeof *courses; k++) if (courses[k].roof) {
+            int runs = 0, spins = 0, taps = 0, deep = 0, longest = 0; double out_speed = 0, in_speed = 0, worst = 0, aside = 0;
+            for (int from = 0; from < courses[k].n; from += 3) for (int dir = -1; dir < 2; dir += 2) for (int deg = 5; deg <= 90; deg += 17) for (int go = 600; go <= 2800; go += 550) {
+                start(k << 4); if (co->seg[from].gap[0] == 255) continue;
+                seg = from; const Seg *g = &co->seg[from]; px = g->x << 5; pz = g->z << 5; heading = yaw = g->head + dir * deg * 182;
+                high = floor_y = floor_was = (s32)seg_y(g) << 9; vx = muls(sn(heading), go) >> 10; vz = muls(cs(heading), go) >> 10; speed = go; runs++;
+                int spun = 0, tap = 0;
+                for (int n = 0; n < 220; n++) {
+                    int was = spinning, l = leaves; double v = KMH(total()); step(P_B);
+                    if (spinning > was) { spun++; spins++; in_speed += v; }
+                    if (was == 1 && !spinning) { out_speed += KMH(total()); double e = fabs(diff((heading - co->seg[seg].head) * 360. / 65536)); if (e > aside) aside = e; }
+                    if (leaves > l && !spun) tap = 1;
+                    const Seg *h = &co->seg[seg]; int r = lat > 0; if (h->gap[r] != 255) { double in = (abs(lat) - h->gap[r] * 32) / 128.; if (in > worst) worst = in; if (in > 2) deep++; }
+                }
+                taps += tap; if (spun > longest) longest = spun;
+            }
+            printf("course %d trees: %d runs, %d spins (at most %d in one run) from %.0f km/h to %.0f, facing up to %.0f degrees off, %d taps; furthest in %.2fm, steps over 2m in: %d\n", k, runs, spins, longest,
+                   in_speed / (spins ? spins : 1), out_speed / (spins ? spins : 1), aside, taps, worst, deep);
+            for (int c = 0; c < NCARS; c++) {
+                start(k << 4 | c); lap_started = 0; robot = 1; int s1 = 0, hits = 0, n = 0;
+                for (; !finished && n < 20000; n++) { int was = spinning, l = leaves; step(0); if (spinning > was) s1++; if (leaves > l) hits++; }
+                printf("  autopilot in car %d: %.1fs, %d spins, %d taps\n", c, race / 50., s1, hits); robot = 0;
+            }
+        }
+        return 0;
+    }
     if (part == 5) {
         /* what each rival does over a race on its own, then the autopilot against them, then being bumped */
         for (int k = 0; k < 5; k++) {

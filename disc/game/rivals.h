@@ -144,6 +144,10 @@ static __attribute__((noinline)) void drive_rivals(void) {
             r->side += muls(sn(r->skew), r->v) >> 15;
         }
         r->side += r->sv;
+        if (s->gap[0] != 255) {                                  /* the trees */
+            s16 wall = (s16)(mulu(s->gap[r->side > 0], val[T_GAP]) << 2) + 20, at_side = r->side >> 5;
+            if (at_side > wall || at_side < -wall) { r->side = (s32)(at_side > 0 ? wall : -wall) << 5; r->sv = -(r->sv >> 1); }
+        }
         r->spin += r->v << 3;
         r->on += r->v;
     moved:

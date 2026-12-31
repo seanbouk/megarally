@@ -33,7 +33,7 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - Tilt: each 16-pixel column shows the line above or below, by an amount that grows from the middle.
 - The backdrop is plane A. The timers and the grid are on the window plane.
 
-## The canopy (FOREST)
+## The canopy (FOREST and PINES)
 - **A carpet of treetops, with the skew reversed in the art.** Every piece of the course (4m) has a row of overlapping crowns across it, with a gap for the
   road. Its top is where ROOF is above the ground there, and it goes down the screen to the top of the row in front. Far off, `road.s` skips
   pieces, so rows are 8m and then 16m apart.
@@ -54,7 +54,20 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - The backdrop shares plane A: rows 192-319, for lines above the road's top. Where the canopy stands above that, its gap shows the
   road plane's sky-coloured rows (colour 13 of the road's palette), so keep that colour close to the far hills'.
 - Both planes' scroll changes every line, with two-player's interrupt (`hint_split`). So no tilt, and no canopy in two-player.
-- Its art is the last 20KB of Word RAM (`ROOF_AT`), after the cars' pictures: about 12KB is left between them.
+- **Two kinds of tree** (`KINDS` in `canopy.py`), with the same strips. `ROOFS` in `gen_game.py` says which a course has. Only one is in video memory.
+- Their art is the last 26KB of Word RAM (`ROOF_AT`), after the cars' pictures: about 8KB is left between them. Each keeps only the right half of its map, as the left
+  is its mirror image (`load_road` flips it). A third kind, or a tenth car, will need loading from the CD for each course.
+
+## Hitting the trees
+- `trees` in `sub.c`: solid 1m in from the edge that's drawn (`TREES_IN`), so the car's side goes under the leaves first. A touch bounces it off and turns the nose
+  along the road.
+- **Flat spin:** hitting at more than SPIN (a live setting, half metres a second sideways; 4 to start with) and over 31km/h along the course. One whole turn in 70 steps, slowing all
+  the way, ending facing along the course. The end that hit is pushed away from the trees, which decides the direction. It can't be steered.
+- The front of a wood, from a clearing, is `front_of_trees`. Rows are drawn level across the screen, so it's judged along the camera's view: far off the road
+  that can be 8m from where the course says.
+- Rivals keep out of the trees too, and bounce if knocked into them. `drive_test.sh` part 8 drives into them from everywhere.
+- When there's no time at all, `afford` leaves the cars' pictures alone for a frame (`FULL_UP`), never two running. Before, one part was always drawn, and a dropped frame
+  led to more. It took MIX from 151 dropped frames to 65 when thrown about.
 - ROOF (height of the treetops, quarter metres) and GAP (width, eighths) are live settings.
 
 ## The printed car

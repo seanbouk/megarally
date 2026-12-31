@@ -3,7 +3,7 @@
 # Usage: MSYS_NO_PATHCONV=1 wsl -d Ubuntu-24.04 -u dev -- bash tools/slide_test.sh COURSE   (0-4)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-c=$1; P=(); for ((i=0;i<c;i++)); do P+=(--press $((1400+i*8)):down:3); done
+c=$1; P=(); for ((i=0;i<c;i++)); do P+=(--press $((1400+i*6)):down:3); done
 P+=(--press 1460:start:4 --press 1480:b:1100)
 t=1600; for s in right:40 left:45 right:70 left:60 left:80 right:100 left:50 right:45 right:90 left:120; do
   P+=(--press $t:$s); t=$((t + ${s#*:} + 25)); done

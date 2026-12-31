@@ -1,6 +1,7 @@
 /* Sub CPU: the carpet of treetops over the road, on plane A. Included by sub.c. One player only, and never with a tilted road.
    Every piece of the course (4m; further off, the ones road.s doesn't skip) has a row of overlapping trees across it, with a gap for the
    road. Its top is where ROOF metres up is there, and it goes down the screen to the top of the row in front.
+   There are two sorts of tree, one to a course.
    The plane has a strip for a row of trees at each width of gap, 4 pixels apart (tools/canopy.py), with the trees already as they look from
    the car. So a strip's only ever stretched up and down, never slanted, and the next width along is never far off.
    road.s notes where each piece of the course is. */
@@ -12,6 +13,7 @@ void both_planes(s16 *dst, const s16 *a, const s16 *b);
 static __attribute__((noinline)) void roof(s16 top) {            /* top: the road's highest line; above it is the backdrop */
     s16 up = val[T_ROOF] * 32, y = VIEW_END, was = 32767, base = 0;        /* base: the top of the row in front, even if it's off the screen */
     u16 gap = val[T_GAP] * 2;
+    const Strip *mine = strips[co->roof - 1];
     s16 *v = &avs[VIEW_END], *hs = &lhs[VIEW_END * 2];           /* just past the line above y */
     if (up) for (const Spot *s = spots; s < rd.spot && y > VIEW_TOP; s++) {
         const Seg *g = s->seg;
@@ -52,7 +54,7 @@ static __attribute__((noinline)) void roof(s16 top) {            /* top: the roa
                     if (m < r - w) m = r - w;
                 }
                 x = (s16)(m >> 4) - 96;                          /* 160 - 256: the plane's middle to the screen's */
-                t = &strips[(u16)(w + 32) >> 6];
+                t = &mine[(u16)(w + 32) >> 6];
             }
         }
         if (t) {                                                 /* from the bottom line up. The strip's rows are spread over the whole height, on the screen or not */

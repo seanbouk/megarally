@@ -136,7 +136,13 @@ carry different verges, and the roadside can switch between drawn variants as th
 **Built 30 December as FOREST, not the way the notes below say.** Third version: a carpet of overlapping treetops, with the skew reversed in the art as Sean
 asked (how-it-works.md, "The canopy"), and trunks and branches showing between them. Sean: "this is the system". Measured (Genesis Plus GX, about 1,500 frames): the road and canopy take 10.3ms of sub CPU, main CPU 44%, no dropped
 frames on autopilot alone or with rivals, 63 when thrown about (MIX: 143). No tilt on the same course.
-Open: what happens when the car goes into the trees. For now it disappears under them. Not tried: pines and buildings.
+**31 December: PINES and solid trees.** PINES is the same system with a side-on pine (a stand-in, drawn by Claude) on snow: a new tree is only a picture and a line
+of settings. The trees are now solid, and a hard hit knocks the car into a flat spin (Sean's idea; how-it-works.md, "Hitting the trees"). Emulator, with rivals:
+PINES 16.7ms average and 19.3 worst of sub CPU, no dropped frames on autopilot, about 50-100 in 1,000 when thrown from side to side.
+
+**Buildings: not this way** (Sean, 31 December). The carpet won't work for them. Instead, later: flat panels, and boxes showing three sides, drawn by the graphics chip like the
+cars' panels, as an occasional trackside feature. Build a test and measure it: it competes with the two cars for sub CPU time, video memory (a car is 64 tiles;
+FOREST leaves 13) and copying (2KB a picture). A box is at most three panels, against about eight for a car.
 
 The first ideas:
 - A normal scrolling map, with new rows written in at the far end. Each row carries its own
@@ -386,6 +392,6 @@ Everything runs on a disc from the start, launched with `run.bat`.
    rivals to overtake, finishing positions, medals, and saving to the Mega CD's backup RAM.
 4. Printed paper-craft car: a first version is in (spinning wheels, steering front wheels, any
    angle). Left: a proper model and livery for each car.
-5. Top layer: canopy and its unzip, sparse pines, buildings from angle sets.
+5. Top layer: (done) forest and pines, solid. Later: trackside panels and boxes, measured.
 6. One finished stage with one effect and sound, then more stages and cars.
 7. Later: two-player, and maybe a championship.

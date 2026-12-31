@@ -215,10 +215,10 @@ assert total <= 1344, 'too many different 8x8 tiles in the road and backdrop: %d
 
 # ---------------------------------------------------------------- the trees over the road, on the backdrop's plane: see roof.h
 # The picture's made by tools/canopy.py, which also has its layout. Colours 10-15 only: the rest are the backdrop's.
-def plain_trees():                             # if it's missing: plain green humps
+def plain_trees(kind):                         # if it's missing: plain humps
     img = [[0] * 512 for _ in range(384)]
     for w, h, y0 in canopy.STRIPS:
-        for which, x, size in canopy.row_of_trees(w)[1]:
+        for which, x, size in canopy.row_of_trees(w, kind)[1]:
             for y in range(h):
                 for i in range(size):
                     d = (y + .5) / h - ((i + .5) / size * 2 - 1) ** 2 - (which != 'B') * .2
@@ -227,16 +227,20 @@ def plain_trees():                             # if it's missing: plain green hu
     return img
 
 
-roof_pal = back_pal[:10] + [md(3, 2, 1), md(0, 1, 1), md(0, 2, 1), md(1, 3, 1), md(3, 4, 1), md(5, 6, 2)]
-roof_img, roof_pal = swap('canopy', plain_trees(), roof_pal, slots=range(10, 16))
+# One is in video memory at a time. Only the right half of each is used, as the left is always its mirror image: that's what lets two fit in Word RAM.
+ROOF_COLOURS = {'canopy': [md(3, 2, 1), md(0, 1, 1), md(0, 2, 1), md(1, 3, 1), md(3, 4, 1), md(5, 6, 2)],
+                'canopy-pine': [md(3, 2, 1), md(0, 1, 1), md(0, 2, 2), md(1, 3, 2), md(4, 5, 6), md(7, 7, 7)]}
 ROOF_TILE = total
-roof = Tiles(ROOF_TILE)
-roof_rows = plane(roof_img, roof, 0xA000)      # palette 1, in front of the cars
-# the plane: canopy picture's lower half at rows 0-191, the backdrop round its horizon at 192-319, then its upper half
-sky_rows = struct.pack('>1024H', *(v | 0x8000 for v in struct.unpack('>1024H', back_map[24 * 128:40 * 128])))
-roof_art = roof_rows[24 * 128:] + sky_rows + roof_rows[:24 * 128] + roof.pack()
-print('canopy: %d tiles of %d, %.1fKB' % (len(roof.data), 1344 - total, len(roof_art) / 1024))
-assert total + len(roof.data) <= 1344, 'too many different 8x8 tiles in the canopy: %d over' % (total + len(roof.data) - 1344)
+roof_art, roof_offs, roof_sizes, roof_pals = b'', [], [], []
+for kind in canopy.KINDS:
+    roof_img, roof_pal = swap(kind.picture, plain_trees(kind), back_pal[:10] + ROOF_COLOURS[kind.picture], slots=range(10, 16))
+    roof = Tiles(ROOF_TILE)
+    roof_offs.append(len(roof_art)); roof_pals.append(roof_pal)
+    roof_art += plane([r[256:] for r in roof_img], roof, 0xA000) + roof.pack()      # 48 rows of 32: palette 1, in front of the cars. Then its tiles
+    roof_sizes.append(len(roof.data))
+    print('%s: %d tiles of %d' % (kind.picture, len(roof.data), 1344 - total))
+    assert total + len(roof.data) <= 1344, 'too many different 8x8 tiles in art/%s.png: %d over' % (kind.picture, total + len(roof.data) - 1344)
+print('canopies: %.1fKB' % (len(roof_art) / 1024))
 ROOF_AT = (0x40000 - len(roof_art)) & ~2047        # the end of Word RAM, after the cars' pictures
 open(OUT + '/roof.bin', 'wb').write(roof_art)
 
@@ -313,10 +317,13 @@ WINTER = {ROAD_L: md(5, 6, 7), ROAD_D: md(4, 5, 6), RUT: md(3, 4, 5), EDGE_L: md
           16: md(3, 4, 5), 17: md(4, 5, 6), 18: md(5, 5, 6), 19: md(6, 6, 6), 20: md(7, 6, 6), 21: md(6, 6, 7), 22: md(4, 5, 6), 23: md(3, 4, 4), 24: md(6, 7, 7)}
 FOREST = {GR_L: md(2, 3, 1), GR_D: md(1, 3, 1), GR_F: md(3, 4, 1), GR_X: md(1, 2, 1), FOAM: md(1, 3, 1), ROAD_L: md(5, 4, 2), ROAD_D: md(4, 3, 2), RUT: md(3, 2, 1),
           21: md(1, 3, 2), 22: md(1, 2, 2), 23: md(1, 3, 1), 24: md(2, 3, 1), 25: md(1, 2, 1)}
-LOOKS = {'FOREST': (0, (GRAVEL, GRAVEL), FOREST), 'TARMAC': (1, (GRAVEL, TARMAC), SUMMER), 'CHANGING': (1, (GRAVEL, TARMAC), AUTUMN), 'SNOW': (0, (SNOW, SNOW), WINTER)}
+PINES = dict(WINTER)
+PINES.update({FOAM: md(6, 7, 7), 16: md(3, 4, 6), 17: md(4, 5, 6), 18: md(5, 6, 7), 19: md(6, 6, 7), 20: md(7, 7, 7), 21: md(4, 5, 6), 22: md(3, 4, 5), 23: md(6, 7, 7)})
+LOOKS = {'PINES': (0, (SNOW, SNOW), PINES), 'FOREST': (0, (GRAVEL, GRAVEL), FOREST), 'TARMAC': (1, (GRAVEL, TARMAC), SUMMER), 'CHANGING': (1, (GRAVEL, TARMAC), AUTUMN), 'SNOW': (0, (SNOW, SNOW), WINTER)}
 look_of = lambda name: LOOKS.get(name, (0, (GRAVEL, GRAVEL), {}))
-NAMES = ['FLAT RING', 'CRESTS', 'BANKS', 'ROADSIDE', 'MIX', 'TARMAC', 'CHANGING', 'SNOW', 'FOREST']
-course_pals = b''.join(struct.pack('>32H', *p) for p in course_palettes([(n, pictures[look_of(n)[0]][2], roof_pal if n == 'FOREST' else back_pal, look_of(n)[2]) for n in NAMES]))
+NAMES = ['FLAT RING', 'CRESTS', 'BANKS', 'ROADSIDE', 'MIX', 'TARMAC', 'CHANGING', 'SNOW', 'FOREST', 'PINES']
+ROOFS = {'FOREST': 0, 'PINES': 1}              # which of canopy.KINDS
+course_pals = b''.join(struct.pack('>32H', *p) for p in course_palettes([(n, pictures[look_of(n)[0]][2], roof_pals[ROOFS[n]] if n in ROOFS else back_pal, look_of(n)[2]) for n in NAMES]))
 
 blobs = [font, pictures[0][0].pack(), pictures[0][1], back.pack(), back_map, pictures[1][0].pack(), pictures[1][1], car_pals, struct.pack('>16H', *hud_pal),
          puffs[0], medal_tiles, struct.pack('>12H', *medal_pal), puffs[1], course_pals]
@@ -329,8 +336,8 @@ art = struct.pack('>%dI' % len(head), *head) + body
 print('art.bin %.1fKB of 64' % (len(art) / 1024))
 assert len(art) <= 65536
 open(OUT + '/art.bin', 'wb').write(art)
-open(OUT + '/art.h', 'w').write('#define ROAD_BASE %d\n#define BACK_BASE %d\n#define CAR_TILE %d\n#define ROOF_TILE %d\n#define ROOF_TILES %d\n#define ROOF_AT 0x%x\n'
-                                % (ROAD_BASE, BACK_BASE, CAR_TILE, ROOF_TILE, len(roof.data), ROOF_AT))
+open(OUT + '/art.h', 'w').write('#define ROAD_BASE %d\n#define BACK_BASE %d\n#define CAR_TILE %d\n#define ROOF_TILE %d\n#define ROOF_AT 0x%x\n#define ROOF_OFFS {%s}\n#define ROOF_SIZES {%s}\n'
+                                % (ROAD_BASE, BACK_BASE, CAR_TILE, ROOF_TILE, ROOF_AT, ','.join(map(str, roof_offs)), ','.join(map(str, roof_sizes))))
 
 # ---------------------------------------------------------------- courses: closed loops of 4m segments
 SEG = 4.0
@@ -364,6 +371,7 @@ def spline(pts, n):
 
 RING = [(0, 0), (0, 120), (30, 190), (110, 200), (150, 140), (120, 80), (140, 10), (110, -60), (40, -70)]
 TWISTY = [(0, 0), (0, 90), (-40, 150), (10, 210), (90, 200), (100, 130), (60, 80), (110, 40), (170, 80), (220, 30), (180, -50), (80, -60), (20, -60)]
+WINDING = [(0, 0), (0, 100), (-30, 170), (20, 230), (100, 220), (150, 170), (130, 100), (160, 30), (130, -50), (50, -70)]
 waves = lambda *w: (lambda t: sum(a * math.sin(2 * math.pi * (n * t + p)) for a, n, p in w))
 def humps(f, *at):          # add short humps to jump over: (where 0-1, height in metres, half length 0-1)
     return lambda t: f(t) + sum(h * (.5 + .5 * math.cos(math.pi * (t - c) / l)) for c, h, l in at if abs(t - c) < l)
@@ -379,12 +387,15 @@ COURSES = [  # name, points, segments, height(t) in metres, bank strength, roads
     ('CHANGING', TWISTY, 280, waves((2, 3, .1)), 0, lambda t: int(t * 4) & 1),
     ('SNOW', RING, 260, waves((2.5, 3, .6), (.8, 7, 0)), 0, lambda t: int(t * 6) == 2 or int(t * 6) == 4),
     ('FOREST', RING, 260, waves((3, 2, .1), (1, 5, .3)), 0, lambda t: 0),
+    ('PINES', WINDING, 280, waves((4, 2, .4), (1, 5, .1)), 0, lambda t: 0),
 ]
 assert [c[0] for c in COURSES] == NAMES
 # the canopy: metres from the middle of the road to the trees, left and right, at points round the course (0-1). None: no trees
 CANOPY = {'FOREST': [(0, None), (.04, None), (.045, (6, 6)), (.10, (5.5, 5.5)), (.16, (5, 5)), (.20, (4, 4)), (.23, (3.2, 3.2)), (.25, (3.2, 3.2)), (.28, (5, 5)), (.33, (6.5, 6)),
                      (.40, (6, 5)), (.45, (5, 5)), (.47, (5, 5)), (.475, None), (.53, None), (.535, (6, 6)), (.60, (4, 6.5)), (.66, (5, 4)), (.70, (3.2, 3.2)), (.76, (3.2, 3.2)),
-                     (.80, (5.5, 5.5)), (.86, (4.5, 4.5)), (.92, (6, 6)), (.95, (6, 6)), (.955, None), (1, None)]}
+                     (.80, (5.5, 5.5)), (.86, (4.5, 4.5)), (.92, (6, 6)), (.95, (6, 6)), (.955, None), (1, None)],
+          'PINES': [(0, None), (.03, None), (.035, (6.5, 6.5)), (.12, (5.5, 5.5)), (.18, (4.5, 6)), (.24, (6, 6)), (.30, (4.2, 4.2)), (.35, (4.2, 4.2)), (.40, (6.5, 6)), (.445, (6, 6)), (.45, None), (.50, None),
+                    (.505, (6, 6)), (.56, (6, 4.5)), (.62, (6, 6)), (.68, (4.2, 4.2)), (.74, (4.2, 4.2)), (.80, (6.5, 6.5)), (.88, (5, 5)), (.955, (6, 6)), (.96, None), (1, None)]}
 
 
 def gaps(name, i, n):
@@ -412,14 +423,14 @@ for ci, (name, pts, n, hf, bank, sf) in enumerate(COURSES):
         h.write('{%d,%d,%d,%d,%d,%d,{%d,%d}},\n' % ((round(p[i][0] * 128), round(p[i][1] * 128), round(hf(i / n) * 128),
                                               (round(head[i] * 65536 / (2 * math.pi)) + 32768) % 65536 - 32768, b, int(sf(i / n))) + gaps(name, i, n)))
     h.write('};\n')
-h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d,{%d,%d},%d}' % ((i, c[2]) + look_of(c[0])[1] + (c[0] in CANOPY,)) for i, c in enumerate(COURSES)))
+h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d,{%d,%d},%d}' % ((i, c[2]) + look_of(c[0])[1] + (ROOFS[c[0]] + 1 if c[0] in ROOFS else 0,)) for i, c in enumerate(COURSES)))
 h.write('static const s16 sintab[1024] = {%s};\n' % ','.join(str(round(16384 * math.sin(i * math.pi / 512))) for i in range(1024)))
 h.write('static const u16 sectab[257] = {%s};\n' % ','.join(str(round(4096 * min(15.9, 1 / max(.01, math.cos(i * math.pi / 512))))) for i in range(257)))
 h.write('static const u16 atantab[257] = {%s};\n' % ','.join(str(round(math.atan(i / 256) * 32768 / math.pi)) for i in range(257)))
 h.write('#define CLEAR_ROW %d\n' % ((320 + canopy.CLEAR_ROW) % 512))
 nearest = [min(canopy.STRIPS, key=lambda s: abs(s[0] - w)) for w in range(0, canopy.STRIPS[-1][0] + 1, 4)]
-open(OUT + '/strips.h', 'w').write('#define NSTRIPS %d\nstatic const Strip strips[] = {%s};\n' % (len(nearest), ','.join('{%d,%d,%d,%d}' % ((320 + y) % 512, h, canopy.height(w), (320 + canopy.STEMS.get(w, canopy.CLEAR_ROW)) % 512) for w, h, y in nearest)))
+open(OUT + '/strips.h', 'w').write('#define NSTRIPS %d\nstatic const Strip strips[][NSTRIPS] = {%s};\n' % (len(nearest), ',\n'.join('{%s}' % ','.join('{%d,%d,%d,%d}' % ((320 + y) % 512, h, canopy.height(w, kind), (320 + canopy.STEMS.get(w, canopy.CLEAR_ROW)) % 512) for w, h, y in nearest) for kind in canopy.KINDS)))
 h.write('static const s16 rowtab[257] = {%s};\n' % ','.join(str(max(2, w) + 2 if w <= 44 else 127 if w == 256 else min(126, 46 + (w - 44) // 2)) for w in range(257)))
 h.close()
 open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const u8 course_picture[] = {%s}, course_roof[] = {%s};\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'
-    % (len(COURSES), len(CARS), ','.join(str(look_of(c[0])[0]) for c in COURSES), ','.join(str(int(c[0] in CANOPY)) for c in COURSES), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c.name for c in CARS), ','.join('"%s"' % c.code for c in CARS)))
+    % (len(COURSES), len(CARS), ','.join(str(look_of(c[0])[0]) for c in COURSES), ','.join(str(ROOFS[c[0]] + 1 if c[0] in ROOFS else 0) for c in COURSES), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c.name for c in CARS), ','.join('"%s"' % c.code for c in CARS)))

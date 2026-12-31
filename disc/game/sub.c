@@ -4,7 +4,7 @@
 #include "shared.h"
 
 typedef struct { s32 x, z; s16 y, head; s8 bank; u8 side, gap[2]; } Seg;     /* one 4m piece of centreline; gap: to the canopy's edge, left and right, 1/4 m */
-typedef struct { const Seg *seg; u16 n; u8 surf[2], roof; } Course;      /* surf: what each of its looks is: GRAVEL...; roof: it has a canopy */
+typedef struct { const Seg *seg; u16 n; u8 surf[2], roof; } Course;      /* surf: what each of its looks is: GRAVEL...; roof: 0, or which canopy it has: 1... */
 enum { GRAVEL, TARMAC, SNOW };
 typedef struct { s16 row, tall, most, stem; } Strip;                 /* the canopy's picture, for each 4 pixels of gap (most: lines to stretch it over; stem: the row to repeat below that): see roof.h */
 #include "strips.h"
@@ -51,6 +51,8 @@ static ME u16 flying, tipping;        /* tipping: how fast the nose is dropping,
 static ME u16 rolling, roll_way;      /* steps left of rolling over; the way it's travelling meanwhile */
 static ME u16 rolled;                  /* it has rolled, and hasn't been near the road since */
 static ME s16 roll_by, roll_sp;       /* how much it turns over each step, right side down; its speed, 1/4096 m per step */
+static ME u16 spinning;                /* steps left of a flat spin */
+static ME s32 to_turn;                 /* how much further it goes round, right positive */
 static ME s16 boost;             /* how far the turbo has come up, of 256 */
 static ME u16 lap, race, laptime, last, best, finished;
 #ifdef OPEN_FIELD
@@ -82,7 +84,8 @@ static u16 tun = T_TURN;
    MASS  our weight when we touch one, in eighths of both cars' together: 4 is the same, more is heavier
    KNOK  how much a knock turns a rival
    ROOF  how high the canopy is, in quarter metres
-   GAP   how wide the gap in it is, in eighths of what the course says */
+   GAP   how wide the gap in it is, in eighths of what the course says
+   SPIN  how fast it must hit the trees sideways to spin, in half metres a second; 0: never */
 #define OWN(t) (OWNED >> (t) & 1)       /* is this setting each car's own? */
 #define OWNED (1UL << T_TURN | 1UL << T_BODY | 1UL << T_GRIP | 1UL << T_KEEP | 1UL << T_PUSH | 1UL << T_NOSE | 1UL << T_ROLL | 1UL << T_LAG | 1UL << T_GAS | 1UL << T_LIFT | 1UL << T_TARM | 1UL << T_SNOW | 1UL << T_PULL | 1UL << T_MASS)
 static u16 cars[NCARS][T_COUNT] = {
@@ -106,10 +109,10 @@ static const u8 rival_pace[NCARS][3] = {                         /* tarmac only 
 static u16 *my = cars[0];        /* the settings of the car being moved, and its body */
 static const Model *body = models;
 static void this_car(void) { my = cars[car]; body = &models[car]; }
-/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL LAG GAS LIFT TARM SNOW PULL PACE MASS KNOK ROOF GAP CARS AUTO */
-static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,   0,   0,   0,  32,   0,   4,  11,   8,   2,   0 };
-static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30, 40, 16,  16,  60,  60,  16,  48,   7,   8,  20,  20,   2,   1 };
-static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  0,  0,   0,   2,   2,   4,  16,   1,   0,   0,   2,   1,   0 };
+/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL LAG GAS LIFT TARM SNOW PULL PACE MASS KNOK ROOF GAP SPIN CARS AUTO */
+static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,   0,   0,   0,  32,   0,   4,  11,   8,   4,   2,   0 };
+static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30, 40, 16,  16,  60,  60,  16,  48,   7,   8,  20,  20,  20,   2,   1 };
+static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  0,  0,   0,   2,   2,   4,  16,   1,   0,   0,   2,   0,   1,   0 };
 static __attribute__((noinline)) u16 *tuning(u16 t) { return OWN(t) ? &cars[car][t] : &val[t]; }
 static u16 next_car(u16 c) { return c == NCARS - 1 ? 0 : c + 1; }
 
@@ -143,7 +146,7 @@ static __attribute__((noinline)) void start(u16 cmd) {
     seg = 0; px = s->x << 5; pz = s->z << 5;
     vx = vz = 0; heading = yaw = s->head; turning = steer = lat = speed = along = tip = 0; spin = 0;
     cam_y = ground = seg_y(s); slope = 0; bank_now = 0;
-    high = floor_y = floor_was = (s32)ground << 9; climb = 0; nose = dive = dive_v = hang = hang_v = 0; flying = rolling = rolled = 0;
+    high = floor_y = floor_was = (s32)ground << 9; climb = 0; nose = dive = dive_v = hang = hang_v = 0; flying = rolling = rolled = spinning = 0;
     lap = 1; race = laptime = last = best = finished = 0;
 }
 
@@ -219,7 +222,7 @@ static void springs(s16 push) {
             s32 hit = floor_y - floor_was - climb;               /* how fast it and the ground met */
             hang_v = -(hit > 4000 ? 16 : hit >> 8);
             if (hit > 1500) splash = 4;
-            if (!rolling) roll_over(hit);
+            if (!rolling && !spinning) roll_over(hit);
         }
         high = floor_y; climb = rise > most ? most : rise < -most ? -most : rise; flying = 0;
         nose += (tip - nose) >> 2; tipping = 0;
@@ -245,7 +248,7 @@ static void springs(s16 push) {
 typedef struct { s16 x, z, y; u8 age, kind; } Puff;              /* 1/128 m; age: steps, PUFF_LIFE when gone */
 #define PUFF_LIFE 16
 static Puff puffs[2][PUFFS];
-static ME u16 puff_at, puff_wheel, dirt;
+static ME u16 puff_at, puff_wheel, dirt, leaves;                 /* leaves: how many of the next bits are knocked off trees */
 static u16 road_is;              /* the surface under the car being moved */
 static u16 player(void);
 static void clear_puffs(void) { for (u16 i = 0; i < PUFFS; i++) puffs[player()][i].age = PUFF_LIFE; }
@@ -261,7 +264,83 @@ static void throw_dirt(u16 amount, u16 off) {                    /* off: bit 0 l
     s16 sh = sn(heading), ch = cs(heading), a = right ? body->track : -body->track, b = body->axle[w & 1];
     p->x = (px >> 5) + ((muls(ch, a) + muls(sh, b)) >> 14);
     p->z = (pz >> 5) + ((muls(ch, b) - muls(sh, a)) >> 14);
-    p->y = ground; p->age = 0; p->kind = off >> right & 1 ? 1 : road_is == TARMAC ? 2 : 0;       /* off tarmac it's smoke */
+    p->y = ground; p->age = 0; p->kind = leaves ? leaves--, 1 : off >> right & 1 ? 1 : road_is == TARMAC ? 2 : 0;       /* off tarmac it's smoke */
+}
+
+/* ---- the trees at the sides of a course with a canopy. They're solid a little way in from their edge, so the car's side
+   goes under the leaves first. A gentle touch bounces off. A hard one knocks the car into a flat spin: one whole
+   turn, slowing down all the way, that ends facing along the course. The end that hit is pushed away from the trees, so that says which way round. */
+/* Off the road by a clearing, about to run into the front of the trees? Returns 0 if they don't start near here. Each row is drawn level across the screen, so it has to be judged the way
+   the camera looks, not the way the course runs: 12m off the road those can be 8m apart. */
+static u16 front_of_trees(void) {
+    const Seg *t = &co->seg[seg < 3 ? seg + co->n - 3 : seg - 3], *before = t == co->seg ? co->seg + co->n - 1 : t - 1;
+    for (u16 i = 0; t->gap[0] == 255 || before->gap[0] != 255; i++) {
+        if (i == 11) return 0;
+        before = t;
+        if (++t == co->seg + co->n) t = co->seg;
+    }
+    s16 a = sn(yaw), b = cs(yaw), dx = (s16)((px >> 5) - t->x), dz = (s16)((pz >> 5) - t->z);
+    s16 deep = ((muls(dx, a) + muls(dz, b)) >> 14) + body->half_l, x = (muls(dx, b) - muls(dz, a)) >> 14;
+    if (deep <= 0 || deep > 3 * SEGLEN) return 1;
+    u16 turned = size(t->head - yaw);
+    if (turned > 10240) return 1;
+    if (size(x) + body->half_w - 192 - 128 < (s16)(mulu(mulu(t->gap[x > 0], val[T_GAP]) << 2, sectab[turned >> 6]) >> 12)) return 0;      /* the side of the gap: trees() does that */
+    if (deep > 96) deep = 96;                                    /* the camera can swing it well in: ease it out */
+    px -= muls(a, deep) >> 9; pz -= muls(b, deep) >> 9;
+    s16 into = (muls(vx >> 4, a) + muls(vz >> 4, b)) >> 14;
+    if (into <= 0) return 1;
+    if (into > 60) splash = leaves = 4;
+    into += into >> 2;
+    vx -= muls(a, into) >> 10; vz -= muls(b, into) >> 10;
+    rolling = spinning = 0; turning = 0;
+    return 1;
+}
+#define TREES_IN   128           /* how far in from the edge, 1/128 m */
+#define SPIN_STEPS 70
+#define SPIN_SPEED 700           /* along the course, at least: 31km/h, 1/4096 m per step */
+static __attribute__((noinline)) void trees(const Seg *s) {
+    u16 right = lat > 0, turned = heading - s->head;
+    if (s->gap[right] == 255) { front_of_trees(); return; }
+    s16 half_as = (muls(size(cs(turned)), body->half_w) + muls(size(sn(turned)), body->half_l)) >> 14;
+    s16 over = size(lat) + half_as - TREES_IN - (s16)(mulu(s->gap[right], val[T_GAP]) << 2);
+    if (over <= 0) return;
+    s16 a = sn(s->head), b = cs(s->head), wx = vx >> 4, wz = vz >> 4;
+    s16 on = (muls(wx, a) + muls(wz, b)) >> 14, out = (muls(wx, b) - muls(wz, a)) >> 14;
+    if (over > 192) {                                            /* well in: it came from a clearing */
+        if (front_of_trees()) return;
+        const Seg *after = s == co->seg + co->n - 1 ? co->seg : s + 1;
+        if (after->gap[right] == 255) {                          /* backwards into the far end */
+            s16 back = SEGLEN + 8 - along;
+            px += muls(a, back) >> 9; pz += muls(b, back) >> 9;
+            if (on < 0) {
+                s16 dv = -on - (on >> 2);
+                vx += muls(a, dv) >> 10; vz += muls(b, dv) >> 10;
+                splash = leaves = 4;
+            }
+            rolling = spinning = 0; turning = 0;
+            return;
+        }
+    }
+    s16 move = over > 64 ? 64 : over, dv, scrub;
+    if (!right) { move = -move; out = -out; }
+    px -= muls(b, move) >> 9; pz += muls(a, move) >> 9; lat -= move;
+    if (out <= 0) return;                                        /* already on its way out */
+    if (rolling) { roll_way = 2 * s->head - roll_way; roll_sp -= roll_sp >> 2; return; }
+    dv = out + ((out * 3) >> 3) + 30;
+    if (right) dv = -dv;
+    scrub = out >> 1;                                            /* and it drags along them */
+    if (scrub > size(on)) scrub = size(on);
+    if (on > 0) scrub = -scrub;
+    vx += (muls(b, dv) + muls(a, scrub)) >> 10; vz += (muls(b, scrub) - muls(a, dv)) >> 10;
+    if (out > 60) splash = leaves = 4;
+    if (spinning) return;
+    if (val[T_SPIN] && out > (s16)mulu(val[T_SPIN], 41) && size(on) > SPIN_SPEED) {
+        spinning = SPIN_STEPS;
+        to_turn = ((s16)turned > 0 ? -65536 : 65536) - (s32)(s16)turned;
+    } else {                                                     /* the nose is pushed round to run along them */
+        s16 by = (out >> 1) + 60;
+        turning = right ? -by : by;
+    }
 }
 
 static __attribute__((noinline)) void step(u16 pad) {
@@ -313,10 +392,20 @@ static __attribute__((noinline)) void step(u16 pad) {
     u16 sides = (off & 1) + (off >> 1), churn = 0;
     s16 lag = aim - turning, by = muls(lag, my[T_BODY]) >> 6;
     turning += by ? by : lag > 0 ? 1 : lag < 0 ? -1 : 0;
-    if (!rolling) heading += turning;
+    if (spinning) {                                              /* quick at first; it slows down all the way round */
+        const Seg *t = seg + 1 == co->n ? co->seg : s + 1;
+        to_turn -= divs(to_turn << 1, spinning + 1);
+        if (!--spinning) to_turn = 0;
+        heading = s->head + (s16)(muls(t->head - s->head, along) >> 9) - (u16)to_turn;
+        turning = 0;
+    } else if (!rolling) heading += turning;
 
     s16 push = 0;                                                /* what the body leans against */
     if (rolling) { tumble(); churn = 110; }
+    else if (spinning) {                                         /* all four wheels sliding, whichever way they point */
+        if (!flying) { vx -= vx >> 7; vz -= vz >> 7; churn = 110; }
+        speed = sp;
+    }
     else if (!flying) {                                          /* in the air nothing changes where it's going */
         s16 sh = sn(heading), ch = cs(heading);
         s32 f = (muls(wx, sh) + muls(wz, ch)) >> 10;             /* forwards and sideways, 1/65536 m per step */
@@ -418,18 +507,19 @@ static __attribute__((noinline)) void step(u16 pad) {
         }
         s = &co->seg[seg];
     }
+    if (co->roof && !split_on && !open_field) trees(s);
     s16 wide_of = lat < 0 ? -lat : lat, away = wide_of - (strayed < 0 ? -strayed : strayed);
     if (wide_of < 3072 && !rolling) rolled = 0;
     if (!open_field && (wide_of > 6400 || (wide_of > 3072 && away >= 0 && !rolling && !flying && !rolled))) {      /* lost, and not on its way back: back on the road */
         px = s->x << 5; pz = s->z << 5; vx = vz = 0; speed = 0; heading = yaw = s->head;
-        ground = cam_y = seg_y(s); high = floor_y = floor_was = (s32)ground << 9; climb = 0; flying = rolling = rolled = 0;
+        ground = cam_y = seg_y(s); high = floor_y = floor_was = (s32)ground << 9; climb = 0; flying = rolling = rolled = spinning = 0;
         turning = steer = lat = along = nose = 0;
     }
     /* The camera looks where the car is going, leaning a little towards where it points, and swings in
        late. It never looks more than VIEW_LIMIT away from the way the course runs: past that, the
        road near the camera doesn't fit the plane. The car itself can point anywhere. */
     u16 look = heading;
-    if (sp > 160 && !(speed < 0 && sp < 700)) look = travel + (muls(sn(heading - travel), 5000) >> 14);
+    if (sp > 160 && !(speed < 0 && sp < 700)) look = spinning ? travel : travel + (muls(sn(heading - travel), 5000) >> 14);
     const Seg *t = seg + 1 == co->n ? co->seg : &co->seg[seg + 1];
     s = &co->seg[seg];
     u16 run = s->head + (s16)(muls(t->head - s->head, along) >> 9);
@@ -644,12 +734,13 @@ void cars_when_ready(void) {
    in two parts, over two frames when it's tight; until one is finished the car moves with its old one. */
 #define BUDGET 560             /* 1/651 of a frame */
 #define SHADE_TICKS 23
+#define FULL_UP 530            /* one part of a car is always drawn, unless it would go over this and one was drawn last frame */
 #define TILT_TICKS 180         /* the tilt tables and the longer road, which start suddenly */
 static u8 half[2], late[2];    /* half: its first part is done; late: frames since its shadow was drawn */
 static const void *rival_now, *pictured;       /* the rival on screen, and the one the picture is of */
 static u8 has_car, has_shade;  /* which of its pictures are finished */
 static void afford(const Info *f) {
-    static u8 turn;
+    static u8 turn, skipped;
     if (!(draw_these & 2)) rival_now = 0;
     if (rival_now != pictured) { pictured = rival_now; half[1] = late[1] = has_car = has_shade = 0; }
     u16 tilted = bank_now && tilt_set(), any = 0;
@@ -662,6 +753,8 @@ static void afford(const Info *f) {
         while (!(done >> c & 1)) {
             u16 cost = part_ticks[c][half[c]];
             if (any && spent + cost > BUDGET) goto shadows;
+            if (!any && !skipped && spent + cost > FULL_UP) { skipped = 1; goto shadows; }
+            skipped = 0;
             if (half[c] && tilted && done) goto shadows;         /* the main CPU has time to copy only one */
             any = 1; spent += cost; parts[c] |= 1 << half[c];
             if (half[c]) done |= 1 << c;

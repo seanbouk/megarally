@@ -90,7 +90,7 @@ static void clear_window(void) {
     for (u16 i = 0; i < 64 * 28; i++) VDATA = 0xE000;
 }
 
-static u16 road_now, roof_now;       /* which road picture is loaded; whether plane A has the canopy on it */
+static u16 road_now, roof_now;       /* which road picture is loaded; which canopy plane A has on it, 0 for none */
 /* The road normally has priority, and the cars too. On a course with a canopy the canopy has it instead, so it's in front of the cars */
 static void load_road(u16 picture, u16 roof) {
     static const u8 tiles[2] = { 1, 5 }, map[2] = { 2, 6 }, dirt[2] = { 9, 12 };
@@ -100,11 +100,20 @@ static void load_road(u16 picture, u16 roof) {
     VCTRL32 = VRAM((u32)V_B);
     for (len >>= 1; len; len--) VDATA = roof ? *p++ & 0x7FFF : *p++;
     if (roof) {
-        p = (const u16 *)(WORDRAM + ROOF_AT);
+        /* the plane: its lower half at rows 0-191, the backdrop round its horizon at 192-319, then its upper half.
+           We have the right half of it; the left is the same, flipped */
+        static const u16 offs[] = ROOF_OFFS, sizes[] = ROOF_SIZES;
+        const u16 *art = (const u16 *)(WORDRAM + ROOF_AT + offs[roof - 1]), *back = (const u16 *)blob(4, &len) + 24 * 64;
         VCTRL32 = VRAM((u32)V_A);
-        for (u16 i = 0; i < 4096; i++) VDATA = *p++;
+        for (u16 y = 24; y < 24 + 64; y++) {
+            if (y >= 48 && y < 64) { for (u16 x = 0; x < 64; x++) VDATA = *back++ | 0x8000; continue; }
+            p = art + (y < 48 ? y : y - 64) * 32;
+            for (u16 x = 32; x; ) VDATA = p[--x] ^ 0x800;
+            for (u16 x = 0; x < 32; x++) VDATA = p[x];
+        }
+        p = art + 48 * 32;
         VCTRL32 = VRAM((u32)ROOF_TILE * 32);
-        for (u16 i = 0; i < ROOF_TILES * 16; i++) VDATA = *p++;
+        for (u16 i = 0; i < sizes[roof - 1] * 16; i++) VDATA = *p++;
     } else put(VRAM((u32)V_A), 4);
     put(VRAM((u32)PUFF_TILE * 32), dirt[picture]);
 }
@@ -187,7 +196,7 @@ static void get_bests(void) {       /* from the sub CPU, which looks after them 
 /* The grid: a column for each car. The chosen one is wide enough for its times, the others just for a medal,
    which leaves room for nine cars. */
 #define GRID_X 11
-#define GRID_Y 6
+#define GRID_Y 5                    /* ten courses just fit */
 #define WIDE_COL 11                 /* > medal time */
 #define MOST_NARROW ((39 - GRID_X - WIDE_COL) / (NCARS - 1))
 #define NARROW_COL (MOST_NARROW > 3 ? 3 : MOST_NARROW)
@@ -232,9 +241,9 @@ static u16 menu(void) {             /* 1: tests wanted */
     VCTRL32 = CRAM(96 + 4); for (u16 i = 0; i < 12; i++) VDATA = medal_pal[i];       /* race() puts the cars' colours back */
     VCTRL32 = CRAM(64 + 2); VDATA = 0;
     VCTRL32 = CRAM(64 + 30); VDATA = 0x888;
-    at(6, 1); str("MEGA RALLY   ARCADE - 3 LAPS");
-    if (bests.state) {
-        at(1, 2); str(bests.state == SAVE_FULL ? "NOT SAVING: THE BACKUP RAM IS FULL" :
+    if (!bests.state) { at(6, 1); str("MEGA RALLY   ARCADE - 3 LAPS"); }
+    else {
+        at(1, 1); str(bests.state == SAVE_FULL ? "NOT SAVING: THE BACKUP RAM IS FULL" :
                       bests.state == SAVE_NONE ? "NOT SAVING: NO BACKUP RAM" : "NOT SAVING: BACKUP RAM NOT FORMATTED");
     }
     at(1, 26); str("START DRIVE AND BACK   C TESTS");
@@ -263,7 +272,7 @@ static void nth(u16 p) {                         /* 3 letters */
 }
 
 static void hud(const Info *f) {
-    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "LAG ", "GAS ", "LIFT", "TARM", "SNOW", "PULL", "PACE", "MASS", "KNOK", "ROOF", "GAP ", "CARS", "AUTO" };
+    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "LAG ", "GAS ", "LIFT", "TARM", "SNOW", "PULL", "PACE", "MASS", "KNOK", "ROOF", "GAP ", "SPIN", "CARS", "AUTO" };
     /* tilted views are short of time: a quarter each frame in turn */
     static u16 turn;
     turn++;
@@ -339,7 +348,7 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
     VCTRL = 0x8C89;                                 /* shadow mode: colour 15 of palette 3 darkens what's behind a sprite */
     VCTRL = 0x8134; VCTRL = 0x9204;                 /* window: top 4 rows only */
     clear_window();
-    u16 roof = course_roof[sel_course] && !kind;
+    u16 roof = kind ? 0 : course_roof[sel_course];
     if (course_picture[sel_course] != road_now || roof != roof_now) load_road(course_picture[sel_course], roof);
     VCTRL32 = CRAM(0); for (u16 i = 0; i < 32; i++) VDATA = course_pals[sel_course][i];
     u16 rival = sel_car == NCARS - 1 ? 0 : sel_car + 1, other = rival == NCARS - 1 ? 0 : rival + 1;
