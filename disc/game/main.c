@@ -279,6 +279,16 @@ static void nth(u16 p) {                         /* 3 letters */
     ch('0' + p); str(p == 1 ? "ST" : p == 2 ? "ND" : p == 3 ? "RD" : "TH");
 }
 
+/* The banner's tiles go where this course has room: after the start line's in the road's, or where the canopy would be. 116 for the board, then 3 widths of post */
+static u16 banner_tile;
+#define POST_TILE (banner_tile + BANNER_WIDE / 2)
+static void banner_setup(u16 roof) {
+    static const u32 posts[3] = { 0x000E0000, 0x00EF1000, 0x0EEFF100 };
+    banner_tile = roof ? LINE_TILE + LINE_TILES : ROOF_TILE;
+    VCTRL32 = VRAM((u32)POST_TILE * 32);
+    for (u16 i = 0; i < 3; i++) for (u16 k = 0; k < 32; k++) VDATA32 = posts[i];
+}
+
 static void hud(const Info *f) {
     static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "LAG ", "GAS ", "LIFT", "TARM", "SNOW", "PULL", "PACE", "MASS", "KNOK", "ROOF", "GAP ", "SPIN", "CARS", "AUTO" };
     /* tilted views are short of time: a quarter each frame in turn */
@@ -315,6 +325,11 @@ static void hud_show(const Info *f) {
     at(0, 3); str("D-PAD A B TURN   C 1-2 CARS   DROP"); num(drops, 4, ' ');
 }
 
+static void picture(const u8 *from, u16 to, u16 words) {
+    dma((u32)from + 2, to, words);
+    VCTRL32 = VRAM((u32)to); VDATA = *(const u16 *)from;            /* the first word is stale on Word RAM DMA */
+}
+
 /* Big letters: 16x32 each, up to three. Tiles: the medals' (only the grid needs those), then the last 8 there are. Ours is the
    palette with colours to spare: 14 is the letters', 15 their lower half's. Their edge is 1 */
 static u16 big_now, big_tile[3], big_x;
@@ -326,9 +341,7 @@ static void big_letters(u16 what) {
     for (; n < 3 && text[what][n]; n++) {
         u16 k = 0; while (BIG_LETTERS[k] != text[what][n]) k++;
         big_tile[n] = n == 2 ? 1336 : MEDAL_TILE + n * 8;
-        VCTRL32 = VRAM((u32)big_tile[n] * 32);
-        const u32 *p = (const u32 *)(WORDRAM + BIG_AT) + k * 64;
-        for (u16 i = 0; i < 64; i++) VDATA32 = *p++;
+        picture(WORDRAM + BIG_AT + k * 256, big_tile[n] * 32, 128);
     }
     big_x = 160 - n * 9 + 1;
     for (; n < 3; n++) big_tile[n] = 0;
@@ -344,6 +357,21 @@ static void sprites(const Info *f) {
     }
     if (f->big) for (u16 i = 0; i < 3; i++) if (big_tile[i]) {   /* the countdown, or where we finished */
         *s++ = 128 + 72; *s++ = 7 << 8 | n++; *s++ = 0xC000 | big_tile[i]; *s++ = 128 + big_x + i * 18;
+    }
+    /* the banner comes before the cars: where there are more than 20 sprites on a line the last go missing, and a shadow is missed least */
+    for (u16 i = 0, x = f->banner.x + 128, t = 0xC000 + banner_tile; i < f->banner.cols; i += 4, x += 32, t += 16) {
+        u16 more = f->banner.cols - i;
+        s16 lean = f->tilt_now ? muls(f->tilt_now, x - 128 - 144) >> 8 : 0;
+        lean += f->banner.y; if (lean < VIEW_TOP) lean = VIEW_TOP;      /* not over the timers */
+        *s++ = lean + 128; *s++ = (more > 3 ? 3 : more - 1) << 10 | 3 << 8 | n++; *s++ = t; *s++ = x;
+    }
+    for (u16 i = 0; i < 2; i++) if (f->banner.post[i].wide) {
+        s16 y = f->banner.post[i].top, foot = f->banner.post[i].foot;
+        for (; y < foot; y += 32) {                              /* the last one overlaps the one above */
+            u16 tall = foot - y >= 32 ? 4 : (foot - y + 7) >> 3;
+            s16 at_y = foot - y >= 32 ? y : foot - tall * 8;
+            *s++ = at_y + 128; *s++ = (tall - 1) << 8 | n++; *s++ = 0xC000 + POST_TILE + (f->banner.post[i].wide - 1) * 4; *s++ = f->banner.post[i].x + 128;
+        }
     }
 #define PUFFS_IN(c, from, to) for (u16 i = from; i < to; i++) { \
         *s++ = f->puff[c][i].y + 128; *s++ = 5 << 8 | n++; *s++ = front + PUFF_TILE + f->puff[c][i].tile; *s++ = f->puff[c][i].x + 128; }
@@ -367,11 +395,6 @@ static void sprites(const Info *f) {
     dma((u32)spr & 0xFFFFFF, V_SPR, s - spr);
 }
 
-static void picture(const u8 *from, u16 to, u16 words) {
-    dma((u32)from + 2, to, words);
-    VCTRL32 = VRAM((u32)to); VDATA = *(const u16 *)from;            /* the first word is stale on Word RAM DMA */
-}
-
 static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
     static u16 mode, look;
     const Frame *w = (const Frame *)WORDRAM;
@@ -388,6 +411,8 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
     look = 0;
     VCTRL32 = CRAM(64); for (u16 i = 0; i < 16; i++) VDATA = car_pals[sel_car][i];
     VCTRL32 = CRAM(96 + 4); for (u16 i = 2; i < 14; i++) VDATA = car_pals[rival][i];     /* shares the timers' palette */
+    VCTRL32 = CRAM(64 + 28); VDATA = 0xEEE; VDATA = 0xAAA;         /* the banner and big letters */
+    if (!kind) banner_setup(roof);
     if (kind == CMD_SPLIT) {
         VCTRL = 0x918A;                             /* the window also covers the right half, below the timers... */
         VCTRL = 0x8238;                             /* ...and both planes show the road map: A left, B right */
@@ -421,6 +446,7 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
                 if (info.car[c].fresh & 1) picture(WORDRAM + CARBUF + c * 2048, (CAR_TILE + c * 64) * 32, 1024);
                 if (info.car[c].fresh & 2) picture(WORDRAM + SHADEBUF + c * 1024, (SHADE_TILE + c * 32) * 32, 512);
             }
+            if (info.banner.fresh) picture(WORDRAM + 0x7000, banner_tile * 32, info.banner.cols * 64);
             if (info.big != big_now) big_letters(info.big);
             give_wordram();                         /* hand Word RAM back */
             first = 0;

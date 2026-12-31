@@ -31,6 +31,9 @@ typedef struct {
                                  show: 0 hidden, 1 shown, 2 shown but its shadow isn't ready;
                                  tall: rows of tiles that show, from the top (8 is all of it); over: it's in front of our car */
     u16 puffs[2], near[2];    /* how many bits of dirt each player has, and how many are nearer than the car (they come first) */
+    struct { s16 x, y; u16 cols, fresh;                          /* the board over the line: its top left, and how many columns of tiles; 0: not in sight. fresh: redrawn this frame */
+             struct { s16 x, top, foot; u16 wide; } post[2]; } banner;     /* wide: 0 not in sight, or which picture, 1-3 */
+#define BANNER_WIDE 232       /* pixels, at most: 29 columns of 4 tiles */
     struct { s16 y; u16 tile; s16 x; } puff[2][PUFFS];           /* 16x16; tile: from PUFF_TILE */
     u16 speed;                /* km/h */
     u16 lap;                  /* 1..LAPS */

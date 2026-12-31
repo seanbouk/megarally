@@ -22,6 +22,7 @@ the next build draws the placeholder again. Changing the drawing code does nothi
 | `trees/pine.png` | any | a stand-in pine, plain green (no snow: the tool adds it) on white. Only its top 60% shows | any |
 | `course-colours.png` | 30x10 | each course's own palette, a row each in the grid's order: colours 1-15 of its road picture, then 1-15 of the backdrop. A clear pixel keeps the picture's colour. Save it as RGBA | |
 | `dirt.png` | 64x48 | what the wheels throw up: dirt, grass, snow down it; four ages across | the road's |
+| `banner.png` | 192x24 | the board over the start line, 12m wide | our car's palette: black, white, grey, and its stripes. White and grey turn gold, silver or bronze with the place |
 | `big-letters.png` | 256x32 | the countdown and places: 1-8, then G O S T N D R H, 16x32 each | black edge, two shades of face. The game recolours the shades for gold, silver and bronze |
 | `medals.png` | 64x16 | the grid's gold, silver, bronze and none, 16x16 each; the top 11 rows line up with the text | 12 of its own |
 | `car-colours.png` | 12x9 | the paint: one row per car, one pixel per colour (colours 2-13) | |

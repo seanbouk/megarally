@@ -215,8 +215,11 @@ should need three different techniques for the first three cars.
   (ROADSIDE) and 135s (MIX). The autopilot comes 4th to 6th.
 
 ## The first finished stage (agreed 31 December)
-In order: 1. start line, countdown and finish (built 31 December); 2. a banner over the line, the first test of trackside panels, dropped if it costs too much; 3. a proper course;
+In order: 1. start line, countdown and finish (built 31 December); 2. a banner over the line, the first test of trackside panels (built 31 December, and kept: see below); 3. a proper course;
 4. final art; 5. sound, with CD music and each stage loaded up front. All the test maps will be replaced (Sean), so don't tune them.
+**What the banner cost** (emulator, whole autopilot races with rivals, about 6,000-8,000 frames; dropped frames with it / without it): FOREST 11/2, PINES 27/19, SNOW 3/3, CRESTS 6/6, BANKS 35/1,
+MIX 94/84. So about 3 a lap in FOREST, 11 on BANKS, where the view is tilted. One flat panel facing us is affordable; the limit is copying to video memory, not drawing. A box
+beside the road would need its tiles (up to 128) and copying at the same time as two cars.
 Other stages' effects, one each, not built: fog painted into the road's narrow (far) rows; falling snow or dust on plane A, in place of a canopy; night, the same;
 sunset colours with long shadows on the road; a wet road or fjord with the car upside down below it.
 

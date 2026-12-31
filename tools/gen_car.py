@@ -167,11 +167,32 @@ def pic(img, w, h):
     return '{ %d, %d, %d, %d, 0x%x }' % (round((33 + w / 2) * 2 ** 19), round((33 + h / 2) * 2 ** 19), round((w / 2 + 1) * 256), round((h / 2 + 1) * 256), add(img))
 
 
+# ---- the banner over the start line, art/banner.png: 12m wide and 1.1m high, in our car's palette: 1 is black, 14 white, 15 grey, 12 and 13 its stripes
+FONT = {'M': ('10001', '11011', '10101', '10101', '10001', '10001', '10001'), 'E': ('11111', '10000', '10000', '11110', '10000', '10000', '11111'),
+        'G': ('01110', '10001', '10000', '10111', '10001', '10001', '01110'), 'A': ('01110', '10001', '10001', '11111', '10001', '10001', '10001'),
+        'R': ('11110', '10001', '10001', '11110', '10100', '10010', '10001'), 'L': ('10000', '10000', '10000', '10000', '10000', '10000', '11111'),
+        'Y': ('10001', '10001', '01010', '00100', '00100', '00100', '00100'), ' ': ('00000',) * 7}
+BW, BH, WORDS = 192, 24, 'MEGA RALLY'
+
+
+def banner_px(x, y):
+    end = min(x, BW - 1 - x)
+    if end < 30:
+        return 14 if (end // 6 + y // 6) & 1 else 1
+    if y < 2 or y > 21:
+        return 12
+    x -= (BW - (12 * len(WORDS) - 2)) // 2
+    if 0 <= x < 12 * len(WORDS) and x % 12 < 10 and 5 <= y < 19 and FONT[WORDS[x // 12]][(y - 5) // 2][x % 12 // 2] == '1':
+        return 14 if y < 13 else 15
+    return 1
+
+
 TYRE_H = .45
 PALS = car_palettes()
 o = ['/* made by tools/gen_car.py. Positions 1/1024 m, directions 1/16384; the last line of each car 1/128 m */',
      '#define NCARS %d' % len(CARS), 'static const Pic wheel = %s;' % pic(swap('car-wheel', wheel(), PALS[0], new_colours=False, slots=range(2, 14))[0], 22, 22),
-     '#define WHEEL_Y %d\n#define TYRES_Y %d' % (u(.33 - MID), u(TYRE_H / 2 - MID)), 'static const Model models[NCARS] = {']
+     '#define WHEEL_Y %d\n#define TYRES_Y %d' % (u(.33 - MID), u(TYRE_H / 2 - MID)), '#define BANNER_W %d\n#define BANNER_H %d\n#define banner_map 0x%x' % (BW, BH, add(swap('banner', [[banner_px(x, y) for x in range(BW)] for y in range(BH)], PALS[0][:14] + [0xEEE, 0xAAA], new_colours=False)[0])),
+     'static const Model models[NCARS] = {']
 for CAR, pal in zip(CARS, PALS):
     P, W, L = CAR.P, CAR.W, CAR.L
     FULL = 2 * W * 16

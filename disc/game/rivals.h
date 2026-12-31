@@ -3,7 +3,8 @@
    much it's been turned. They start spread out ahead of us and stay in order, too far apart for two to be
    worth drawing, so they're met one at a time. rivals[0] is the last of them, the end one leads. */
 #define RIVALS     7
-#define SPREAD     120         /* metres between them at the start */
+#define FIRST      26          /* the last one starts this many pieces of the course ahead of the line-up: 104m, just out of sight */
+#define SPREAD     106         /* metres between them at the start */
 #define KEEP_OFF   100         /* metres: any closer to the one in front and it follows at that one's speed */
 #define SEE_AHEAD  (92 * 128)
 #define SEE_BEHIND (13 * 128)  /* show_rival stops sooner, once it's off the bottom of the screen */
@@ -26,13 +27,13 @@ static u16 my_place;           /* 1-8 */
 
 static __attribute__((noinline)) void line_up(void) {
     static const s16 homes[4] = { 180, -180, 60, -240 };
-    seen = rivals; seen_at = 6L << 9; my_place = RIVALS + 1;
+    seen = 0; my_place = RIVALS + 1;
     pictured = 0; half[0] = half[1] = 0;                         /* no pictures left over from the last race */
     for (u16 i = 0; i < RIVALS; i++) {
         Rival *r = &rivals[i];
-        u16 k = 6 + mulu(i, SPREAD / 4);
+        u16 from = FIRST + (mulu(i, SPREAD) >> 2), k = from;
         r->lap = 0; while (k >= co->n) { k -= co->n; r->lap++; }
-        r->at = (s32)(6 + mulu(i, SPREAD / 4)) << 9;
+        r->at = (s32)from << 9;
         r->seg = k; r->on = 0; r->v = r->sv = 0; r->skew = r->turn = 0; r->spin = 0; r->look = i & 1; r->near = 1;
         r->home = homes[i & 3]; r->side = (s32)r->home << 5;
     }
@@ -43,6 +44,7 @@ static s32 far_round(u16 laps, u16 s, s16 on) { return ((s32)(mulu(laps, co->n) 
 static s32 my_way(void) { return far_round(rounds, seg, along); }
 static s32 its_way(const Rival *r) { return far_round(r->lap, r->seg, r->on >> 5); }
 
+static u16 passing(void) { return seen != 0; }
 static inline s16 positive(s16 a) { return a < 0 ? -a : a; }
 
 /* We've met. Treat both as boxes lined up with the course, ours as wide and long as its angle makes it.
@@ -95,9 +97,12 @@ static __attribute__((noinline)) void drive_rivals(void) {
     static u16 beat;
     u16 place = 1;
     beat++;
+    const Rival *last_seen = seen;                               /* after the finish only the one in sight is left, till it's out of sight */
     seen = 0;
+    if (finished && !last_seen) return;
     for (s16 i = RIVALS - 1; i >= 0; i--) {                      /* the leader first, as each follows the one in front */
         Rival *r = &rivals[i];
+        if (finished && r != last_seen) continue;
         if (r->at > me) place++;
         u16 n = r->near ? 0 : 2;                                 /* 1 or 4 steps, as a shift */
         if (n && ((beat + i) & 3)) { front = r->at; front_v = r->v; continue; }
@@ -122,6 +127,9 @@ static __attribute__((noinline)) void drive_rivals(void) {
                 if (line > edge - 100) line = lat - 340;
                 if (line < 100 - edge) line = lat + 340;
             }
+        }
+        if (finished) {                                          /* it moves over and drops back */
+            line = -260; want = speed > 1400 ? speed - (speed >> 2) - (speed >> 3) : 875;
         }
         s16 more = want - r->v;
         if (n) {                                                 /* nobody's looking */
@@ -182,23 +190,9 @@ static __attribute__((noinline)) void show_rival(void) {
     if (across < -192 || across > 192) return;
     s16 sx = 160 + (s16)across;
 
-    /* Behind a crest? Find the piece between us that comes highest up the screen. By distance along the
-       road, which is near enough. Every other piece will do. */
-    s16 tall = 8;
-    if (seen_at > 1024) {
-        s16 far = CAM_BACK * 128 + (s16)seen_at, e = eye - h, top_e = e, top_z = far, zk = CAM_BACK * 128 - along;
-        u16 j = seg;
-        for (; zk < far - 256; zk += 1024) {
-            s16 ek = eye - height[j];
-            if (zk > 1024 && muls(ek, top_z) < muls(top_e, zk)) { top_e = ek; top_z = zk; }
-            j += 2; if (j >= co->n) j -= co->n;
-        }
-        if (top_z != far) {
-            s16 hid = (divs((s32)e << 8, far) - divs((s32)top_e << 8, top_z));        /* pixels */
-            if (hid > (sc >> 8) + (sc >> 10)) return;            /* all of it: 1.3m */
-            if (hid > 1) tall = (32 + (sc >> 9) - hid + 4) >> 3;
-        }
-    }
+    s16 tall = 8, hid = hidden((s16)seen_at, h);                 /* behind a crest? */
+    if (hid > (sc >> 8) + (sc >> 10)) return;                    /* all of it: 1.3m */
+    if (hid > 1) tall = (32 + (sc >> 9) - hid + 4) >> 3;
     Pose *p = &pose[1];
     u16 head = s->head + (s16)(muls((s16)(t->head - s->head), on) >> 9);
     p->yaw = head + r->skew + r->sv * 4 - yaw - direction(x, z);         /* seen from the side when off to one side */

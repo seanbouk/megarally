@@ -252,7 +252,7 @@ LINE_FROM = len(first.data)
 line_map = plane([[line_px(s, r, x - 256) for x in range(512)] for s in (0, 1) for r in range(128)], first, 0x8000)
 line_tiles = first.data[LINE_FROM:]
 print('start line: %d tiles, room for %d' % (len(line_tiles), road_tiles - LINE_FROM))
-assert len(first.data) <= road_tiles, 'the start line needs too many tiles'
+assert len(first.data) + 128 <= road_tiles, 'the start line needs too many tiles: the banner needs 128 after it'
 
 # ---- big letters for the countdown and the places: 16x32 each, art/big-letters.png
 BIG = '12345678GOSTNDRH'
