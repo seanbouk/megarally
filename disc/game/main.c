@@ -106,7 +106,17 @@ static void load_road(u16 picture, u16 roof, u16 line) {
         VCTRL32 = VRAM((u32)LINE_TILE * 32);
         for (u16 i = 0; i < LINE_TILES * 16; i++) VDATA = *p++;
     }
-    if (roof) {
+    if (roof == WEATHER) {           /* see weather.h. 40 tiles: 16 of snow, 16 of rain, 8 of fog, scattered about */
+        const u16 *back = (const u16 *)blob(4, &len) + 24 * 64;
+        put(VRAM((u32)ROOF_TILE * 32), 14);
+        VCTRL32 = VRAM((u32)V_A);
+        u16 r = 0xACE1;
+        for (u16 y = 0; y < 64; y++) for (u16 x = 0; x < 64; x++) {
+            if (y >= 24 && y < 40) { VDATA = *back++ | 0x8000; continue; }
+            r = r >> 1 ^ (r & 1 ? 0xB400 : 0);
+            VDATA = 0xA000 | (ROOF_TILE + (y >= 56 ? 32 + y - 56 : y >= 16 && y < 40 ? 32 : r & 0x200 ? 32 : (y < 16 ? 16 : 0) + (r >> 4 & 15)));
+        }
+    } else if (roof) {
         /* the plane: its lower half at rows 0-191, the backdrop round its horizon at 192-319, then its upper half.
            We have the right half of it; the left is the same, flipped */
         static const u16 offs[] = ROOF_OFFS, sizes[] = ROOF_SIZES;
@@ -279,18 +289,18 @@ static void nth(u16 p) {                         /* 3 letters */
     ch('0' + p); str(p == 1 ? "ST" : p == 2 ? "ND" : p == 3 ? "RD" : "TH");
 }
 
-/* The banner's tiles go where this course has room: after the start line's in the road's, or where the canopy would be. 116 for the board, then 3 widths of post */
+/* The banner's tiles go where this course has room: after the start line's in the road's, or where the canopy would be. 117 for the board, then 3 widths of post */
 static u16 banner_tile;
-#define POST_TILE (banner_tile + BANNER_WIDE / 2)
+#define POST_TILE (banner_tile + BANNER_WIDE / 8 * 3)
 static void banner_setup(u16 roof) {
     static const u32 posts[3] = { 0x000E0000, 0x00EF1000, 0x0EEFF100 };
-    banner_tile = roof ? LINE_TILE + LINE_TILES : ROOF_TILE;
+    banner_tile = roof == WEATHER ? ROOF_TILE + 40 : roof ? LINE_TILE + LINE_TILES : ROOF_TILE;
     VCTRL32 = VRAM((u32)POST_TILE * 32);
     for (u16 i = 0; i < 3; i++) for (u16 k = 0; k < 32; k++) VDATA32 = posts[i];
 }
 
 static void hud(const Info *f) {
-    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "LAG ", "GAS ", "LIFT", "TARM", "SNOW", "PULL", "PACE", "MASS", "KNOK", "ROOF", "GAP ", "SPIN", "CARS", "AUTO" };
+    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "LAG ", "GAS ", "LIFT", "TARM", "SNOW", "PULL", "PACE", "MASS", "KNOK", "ROOF", "GAP ", "SPIN", "FALL", "FOG ", "RUSH", "CARS", "AUTO" };
     /* tilted views are short of time: a quarter each frame in turn */
     static u16 turn;
     turn++;
@@ -359,11 +369,11 @@ static void sprites(const Info *f) {
         *s++ = 128 + 72; *s++ = 7 << 8 | n++; *s++ = 0xC000 | big_tile[i]; *s++ = 128 + big_x + i * 18;
     }
     /* the banner comes before the cars: where there are more than 20 sprites on a line the last go missing, and a shadow is missed least */
-    for (u16 i = 0, x = f->banner.x + 128, t = 0xC000 + banner_tile; i < f->banner.cols; i += 4, x += 32, t += 16) {
+    for (u16 i = 0, x = f->banner.x + 128, t = 0xC000 + banner_tile; i < f->banner.cols; i += 4, x += 32, t += 12) {
         u16 more = f->banner.cols - i;
         s16 lean = f->tilt_now ? muls(f->tilt_now, x - 128 - 144) >> 8 : 0;
         lean += f->banner.y; if (lean < VIEW_TOP) lean = VIEW_TOP;      /* not over the timers */
-        *s++ = lean + 128; *s++ = (more > 3 ? 3 : more - 1) << 10 | 3 << 8 | n++; *s++ = t; *s++ = x;
+        *s++ = lean + 128; *s++ = (more > 3 ? 3 : more - 1) << 10 | 2 << 8 | n++; *s++ = t; *s++ = x;
     }
     for (u16 i = 0; i < 2; i++) if (f->banner.post[i].wide) {
         s16 y = f->banner.post[i].top, foot = f->banner.post[i].foot;
@@ -446,7 +456,7 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
                 if (info.car[c].fresh & 1) picture(WORDRAM + CARBUF + c * 2048, (CAR_TILE + c * 64) * 32, 1024);
                 if (info.car[c].fresh & 2) picture(WORDRAM + SHADEBUF + c * 1024, (SHADE_TILE + c * 32) * 32, 512);
             }
-            if (info.banner.fresh) picture(WORDRAM + 0x7000, banner_tile * 32, info.banner.cols * 64);
+            if (info.banner.fresh) picture(WORDRAM + 0x7000, banner_tile * 32, info.banner.cols * 48);
             if (info.big != big_now) big_letters(info.big);
             give_wordram();                         /* hand Word RAM back */
             first = 0;

@@ -89,7 +89,10 @@ static u16 tun = T_TURN;
    KNOK  how much a knock turns a rival
    ROOF  how high the canopy is, in quarter metres
    GAP   how wide the gap in it is, in eighths of what the course says
-   SPIN  how fast it must hit the trees sideways to spin, in half metres a second; 0: never */
+   SPIN  how fast it must hit the trees sideways to spin, in half metres a second; 0: never
+   FALL  1 snow, 2 rain. This and the next two only work on TARMAC, CHANGING and SNOW, which each start with their own
+   FOG   how thick it is
+   RUSH  how fast the snow or rain comes at us as we speed up */
 #define OWN(t) (OWNED >> (t) & 1)       /* is this setting each car's own? */
 #define OWNED (1UL << T_TURN | 1UL << T_BODY | 1UL << T_GRIP | 1UL << T_KEEP | 1UL << T_PUSH | 1UL << T_NOSE | 1UL << T_ROLL | 1UL << T_LAG | 1UL << T_GAS | 1UL << T_LIFT | 1UL << T_TARM | 1UL << T_SNOW | 1UL << T_PULL | 1UL << T_MASS)
 static u16 cars[NCARS][T_COUNT] = {
@@ -113,10 +116,10 @@ static const u8 rival_pace[NCARS][3] = {                         /* tarmac only 
 static u16 *my = cars[0];        /* the settings of the car being moved, and its body */
 static const Model *body = models;
 static void this_car(void) { my = cars[car]; body = &models[car]; }
-/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL LAG GAS LIFT TARM SNOW PULL PACE MASS KNOK ROOF GAP SPIN CARS AUTO */
-static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,   0,   0,   0,  32,   0,   4,  11,   8,   4,   2,   0 };
-static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30, 40, 16,  16,  60,  60,  16,  48,   7,   8,  20,  20,  20,   2,   1 };
-static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  0,  0,   0,   2,   2,   4,  16,   1,   0,   0,   2,   0,   1,   0 };
+/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL LAG GAS LIFT TARM SNOW PULL PACE MASS KNOK ROOF GAP SPIN FALL FOG RUSH CARS AUTO */
+static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,   0,   0,   0,  32,   0,   4,  11,   8,   4,   0,   0,   8,   2,   0 };
+static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30, 40, 16,  16,  60,  60,  16,  48,   7,   8,  20,  20,  20,   2,  10,  30,   2,   1 };
+static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  0,  0,   0,   2,   2,   4,  16,   1,   0,   0,   2,   0,   0,   0,   0,   1,   0 };
 static __attribute__((noinline)) u16 *tuning(u16 t) { return OWN(t) ? &cars[car][t] : &val[t]; }
 static u16 next_car(u16 c) { return c == NCARS - 1 ? 0 : c + 1; }
 
@@ -143,9 +146,12 @@ static void set_width(void) {
 
 static void clear_puffs(void);
 static void set_surfaces(void);
+static void set_weather(void);
 static __attribute__((noinline)) void start(u16 cmd) {
     co = &courses[(cmd >> 4) & 15]; car = cmd & 15; this_car(); boost = 0;
     const Seg *s = co->seg;
+    if (co->roof == WEATHER) { val[T_FALL] = weathers[(cmd >> 4) & 15][0]; val[T_FOG] = weathers[(cmd >> 4) & 15][1]; }
+    set_weather();
     set_heights(); set_width(); set_surfaces(); clear_puffs();
     seg = 0; px = s->x << 5; pz = s->z << 5;
     vx = vz = 0; heading = yaw = s->head; turning = steer = lat = speed = along = tip = 0; spin = 0;
@@ -522,7 +528,7 @@ static __attribute__((noinline)) void step(u16 pad) {
         }
         s = &co->seg[seg];
     }
-    if (co->roof && !split_on && !open_field) trees(s);
+    if (co->roof && co->roof < WEATHER && !split_on && !open_field) trees(s);
     s16 wide_of = lat < 0 ? -lat : lat, away = wide_of - (strayed < 0 ? -strayed : strayed);
     if (wide_of < 3072 && !rolling) rolled = 0;
     if (!open_field && (wide_of > 6400 || (wide_of > 3072 && away >= 0 && !rolling && !flying && !rolled))) {      /* lost, and not on its way back: back on the road */
@@ -661,6 +667,8 @@ void odd_strip(Road *r) {
 }
 
 #include "roof.h"
+#include "weather.h"
+static u16 steps_now;            /* steps since the last frame */
 
 static __attribute__((noinline)) void road(void) {
     roofed = co->roof && !split_on;
@@ -682,7 +690,7 @@ static __attribute__((noinline)) void road(void) {
 
     /* the backdrop's horizon is at row 256 of its plane */
     inf.sky[0] = 256 - (hor >> 4);
-    if (roofed) roof(rd.y);
+    if (roofed) { if (co->roof == WEATHER) weather(rd.y, steps_now); else roof(rd.y); }
 }
 
 static void tilt(void) {
@@ -771,7 +779,7 @@ static void afford(const Info *f) {
     s16 room = tilted ? 3100 : 6144;
     if (new_big) room -= 768;
     if (f->banner.cols) { room -= 384; spent += 24; }             /* its sprites take time as well; and some to spare */
-    if (f->banner.fresh) { spent += board_ticks; room -= f->banner.cols * 128; }
+    if (f->banner.fresh) { spent += board_ticks; room -= f->banner.cols * 96; }
     parts[0] = parts[1] = shades = done = 0;
     for (u16 i = 0; i < 2; i++) if (!(draw_these >> i & 1)) half[i] = late[i] = 0;
     /* A flat spin needs a new picture every second frame, or it looks broken against a road that's moving smoothly. If two thirds of one fits in
@@ -960,10 +968,12 @@ int main(void) {
             if (hit & P_Z && *v < valmax[tun]) (*v)++;
             if (hit & P_Y && *v > valmin[tun]) (*v)--;
             if (tun == T_HILL) set_heights();
+            if (tun == T_FOG) set_weather();
             if (tun == T_WIDE) set_width();
             if (tun == T_SIDE || tun == T_PACE) set_surfaces();
         }
         if (n > 4) n = 4;
+        steps_now = n;
         u16 racing = !split_on && !show && val[T_CARS] == 2;
         static u16 going;
         if (waiting) { going = 50; waiting = waiting > n ? waiting - n : 0; }

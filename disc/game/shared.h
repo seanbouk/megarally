@@ -12,7 +12,7 @@ typedef unsigned int u32; typedef signed int s32;
 #define LAPS       3
 
 /* settings, changed with X (next; previous with up held), Y (less) and Z (more) */
-enum { T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_NOSE, T_WIDE, T_CAM, T_HILL, T_TILT, T_SIDE, T_ROLL, T_LAG, T_GAS, T_LIFT, T_TARM, T_SNOW, T_PULL, T_PACE, T_MASS, T_KNOK, T_ROOF, T_GAP, T_SPIN, T_CARS, T_AUTO, T_COUNT };
+enum { T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_NOSE, T_WIDE, T_CAM, T_HILL, T_TILT, T_SIDE, T_ROLL, T_LAG, T_GAS, T_LIFT, T_TARM, T_SNOW, T_PULL, T_PACE, T_MASS, T_KNOK, T_ROOF, T_GAP, T_SPIN, T_FALL, T_FOG, T_RUSH, T_CARS, T_AUTO, T_COUNT };
 
 #define PUFFS      8          /* bits of dirt in the air, for each player */
 #define CARBUF     0x5000     /* the two 64x64 car pictures, from the start of Word RAM */
@@ -33,7 +33,8 @@ typedef struct {
     u16 puffs[2], near[2];    /* how many bits of dirt each player has, and how many are nearer than the car (they come first) */
     struct { s16 x, y; u16 cols, fresh;                          /* the board over the line: its top left, and how many columns of tiles; 0: not in sight. fresh: redrawn this frame */
              struct { s16 x, top, foot; u16 wide; } post[2]; } banner;     /* wide: 0 not in sight, or which picture, 1-3 */
-#define BANNER_WIDE 232       /* pixels, at most: 29 columns of 4 tiles */
+#define BANNER_WIDE 312       /* pixels, at most: 39 columns of 3 tiles */
+#define WEATHER 3             /* a course's roof: 1 or 2 is a kind of tree, this is snow, rain or fog (weather.h) */
     struct { s16 y; u16 tile; s16 x; } puff[2][PUFFS];           /* 16x16; tile: from PUFF_TILE */
     u16 speed;                /* km/h */
     u16 lap;                  /* 1..LAPS */

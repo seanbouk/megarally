@@ -252,7 +252,7 @@ LINE_FROM = len(first.data)
 line_map = plane([[line_px(s, r, x - 256) for x in range(512)] for s in (0, 1) for r in range(128)], first, 0x8000)
 line_tiles = first.data[LINE_FROM:]
 print('start line: %d tiles, room for %d' % (len(line_tiles), road_tiles - LINE_FROM))
-assert len(first.data) + 128 <= road_tiles, 'the start line needs too many tiles: the banner needs 128 after it'
+assert len(first.data) + 129 <= road_tiles, 'the start line needs too many tiles: the banner needs 129 after it'
 
 # ---- big letters for the countdown and the places: 16x32 each, art/big-letters.png
 BIG = '12345678GOSTNDRH'
@@ -423,6 +423,30 @@ COURSES = [  # name, points, segments, height(t) in metres, bank strength, roads
 assert [c[0] for c in COURSES] == NAMES
 
 
+# ---- snow, rain and fog: art/weather.png, 16 tiles of snow, 16 of rain, then 8 of fog, from clear to solid. Colours 13-15 of the backdrop's palette
+WEATHER = {'TARMAC': (2, 4), 'CHANGING': (0, 8), 'SNOW': (1, 3)}          # which falls (1 snow, 2 rain), and how much fog
+SHADES = {'TARMAC': (md(4, 5, 6), md(6, 6, 7), md(5, 6, 6)), 'CHANGING': (md(5, 5, 6), md(6, 6, 7), md(6, 6, 6)), 'SNOW': (md(5, 6, 7), md(7, 7, 7), md(6, 6, 7))}
+BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+
+
+def weather_px(x, y):
+    k, x, row, y = x >> 3, x & 7, y >> 3, y & 7
+    if row == 2:
+        return 15 if k < 8 and BAYER[(y & 3) * 4 + (x & 3)] * 7 < k * 16 else 0
+    ax, ay = hsh(k, row, 1) % 6, hsh(k, row, 2) % 6
+    if row == 0:                      # flakes
+        size = 1 + k % 3 // 2
+        return 14 if ax <= x <= ax + size and ay <= y <= ay + (k & 1) else 0
+    return (14 if y > ay else 13) if x == ax and ay - 2 <= y <= ay + 2 else 0
+
+
+weather_img, _ = swap('weather', [[weather_px(x, y) for x in range(128)] for y in range(24)], [0] * 13 + list(SHADES['CHANGING']), new_colours=False, slots=range(13, 16))
+weather_tiles = b''.join(pack([weather_img[k // 16 * 8 + y][k % 16 * 8 + x] for y in range(8) for x in range(8)]) for k in range(40))
+for name, p in zip(NAMES, course_pals):
+    if name in WEATHER:                # art/course-colours.png can say otherwise
+        p[29:32] = [a or b for a, b in zip(p[29:32], SHADES[name])]
+
+
 def one_look(name, n, sf):             # it never changes to the road's second look, so it can have a start line
     return look_of(name)[0] == 0 and not any(sf(i / n) for i in range(n))
 
@@ -434,7 +458,7 @@ for p, lined in zip(course_pals, LINED):
 course_pals = b''.join(struct.pack('>32H', *p) for p in course_pals)
 
 blobs = [font, pictures[0][0].pack(), pictures[0][1], back.pack(), back_map, pictures[1][0].pack(), pictures[1][1], car_pals, struct.pack('>16H', *hud_pal),
-         puffs[0], medal_tiles, struct.pack('>12H', *medal_pal), puffs[1], course_pals]
+         puffs[0], medal_tiles, struct.pack('>12H', *medal_pal), puffs[1], course_pals, weather_tiles]
 head, body, off = [], b'', len(blobs) * 8
 for b in blobs:
     b += b'\0' * (-len(b) % 4)
@@ -454,6 +478,9 @@ CANOPY = {'FOREST': [(0, None), (.04, None), (.045, (6, 6)), (.10, (5.5, 5.5)), 
                      (.80, (5.5, 5.5)), (.86, (4.5, 4.5)), (.92, (6, 6)), (.95, (6, 6)), (.955, None), (1, None)],
           'PINES': [(0, None), (.03, None), (.035, (6.5, 6.5)), (.12, (5.5, 5.5)), (.18, (4.5, 6)), (.24, (6, 6)), (.30, (4.2, 4.2)), (.35, (4.2, 4.2)), (.40, (6.5, 6)), (.445, (6, 6)), (.45, None), (.50, None),
                     (.505, (6, 6)), (.56, (6, 4.5)), (.62, (6, 6)), (.68, (4.2, 4.2)), (.74, (4.2, 4.2)), (.80, (6.5, 6.5)), (.88, (5, 5)), (.955, (6, 6)), (.96, None), (1, None)]}
+
+
+roof_no = lambda name: ROOFS[name] + 1 if name in ROOFS else 3 if name in WEATHER else 0        # 3: WEATHER in shared.h
 
 
 def gaps(name, i, n):
@@ -481,7 +508,9 @@ for ci, (name, pts, n, hf, bank, sf) in enumerate(COURSES):
         h.write('{%d,%d,%d,%d,%d,%d,{%d,%d}},\n' % ((round(p[i][0] * 128), round(p[i][1] * 128), round(hf(i / n) * 128),
                                               (round(head[i] * 65536 / (2 * math.pi)) + 32768) % 65536 - 32768, b, int(sf(i / n) or LINED[ci] and i in (1, 2))) + gaps(name, i, n)))
     h.write('};\n')
-h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d,{%d,%d},%d}' % ((i, c[2]) + look_of(c[0])[1] + (ROOFS[c[0]] + 1 if c[0] in ROOFS else 0,)) for i, c in enumerate(COURSES)))
+h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d,{%d,%d},%d}' % ((i, c[2]) + look_of(c[0])[1] + (roof_no(c[0]),)) for i, c in enumerate(COURSES)))
+h.write('static const u8 weathers[][2] = {%s};\n' % ','.join('{%d,%d}' % WEATHER.get(c[0], (0, 0)) for c in COURSES))
+h.write('static const u8 rush[180] = {%s};\n' % ','.join(str(round(34 * math.log(max(d, 4) / 4))) for d in range(180)))
 h.write('static const s16 sintab[1024] = {%s};\n' % ','.join(str(round(16384 * math.sin(i * math.pi / 512))) for i in range(1024)))
 h.write('static const u16 sectab[257] = {%s};\n' % ','.join(str(round(4096 * min(15.9, 1 / max(.01, math.cos(i * math.pi / 512))))) for i in range(257)))
 h.write('static const u16 atantab[257] = {%s};\n' % ','.join(str(round(math.atan(i / 256) * 32768 / math.pi)) for i in range(257)))
@@ -491,4 +520,4 @@ open(OUT + '/strips.h', 'w').write('#define NSTRIPS %d\nstatic const Strip strip
 h.write('static const s16 rowtab[257] = {%s};\n' % ','.join(str(max(2, w) + 2 if w <= 44 else 127 if w == 256 else min(126, 46 + (w - 44) // 2)) for w in range(257)))
 h.close()
 open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const u8 course_picture[] = {%s}, course_roof[] = {%s}, course_line[] = {%s};\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'
-    % (len(COURSES), len(CARS), ','.join(str(look_of(c[0])[0]) for c in COURSES), ','.join(str(ROOFS[c[0]] + 1 if c[0] in ROOFS else 0) for c in COURSES), ','.join(str(int(v)) for v in LINED), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c.name for c in CARS), ','.join('"%s"' % c.code for c in CARS)))
+    % (len(COURSES), len(CARS), ','.join(str(look_of(c[0])[0]) for c in COURSES), ','.join(str(roof_no(c[0])) for c in COURSES), ','.join(str(int(v)) for v in LINED), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c.name for c in CARS), ','.join('"%s"' % c.code for c in CARS)))

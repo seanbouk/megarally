@@ -41,14 +41,22 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - **Countdown:** `waiting`, 45 steps a number. The clocks and rivals start at GO. Steering works, the pedals don't. Touching X, Y or Z skips it (the test scripts do).
 - **Finish:** the autopilot takes over and keeps lapping until START. Only the rival in sight is left: it moves over, drops back and is gone (`drive_rivals`).
 - **Rivals' start:** the last one is 104m ahead, just out of sight (`FIRST` in `rivals.h`), then one every 106m. The leader starts where it always has, so gold is as hard as before.
-- **The banner** (`banner.h`, `art/banner.png`), on every course, one player only. The board is one flat picture, always drawn square on, scaled by the graphics chip into a 256x32 buffer
-  at Word RAM +0x7000. The posts are plain sprites (`banner_setup` in `main.c`). They aren't solid. Its tiles (128) go after the start line's in the road's, or where the canopy would be on courses without one.
+- **The banner** (`banner.h`, `art/banner.png`), on every course, one player only. The board is one flat picture, always drawn square on, scaled by the graphics chip into a 320x24 buffer
+  at Word RAM +0x7000. The posts are plain sprites (`banner_setup` in `main.c`). They aren't solid. It says START, LAP 2, LAP 3 or FINISH (`word`, chosen while it's out of sight). Its tiles (129) go after the start line's in the road's, or where the canopy would be on courses without one.
   The board is redrawn only when its size changes, and at most every second frame in tilted views.
-- **Copying is what it costs.** The board is up to 3.6KB, a car 2KB, a shadow 1KB. Together they made the main CPU miss the start of the picture (line 103), which also corrupted the big letters
+- **Copying is what it costs.** The board is up to 3.7KB, a car 2KB, a shadow 1KB. Together they made the main CPU miss the start of the picture (line 103), which also corrupted the big letters
   as they loaded. So `afford` has a budget in bytes (`room`), and a car's picture waits a frame if there's no room.
 - **Big letters** (`big_letters` in `main.c`, `art/big-letters.png`): three at most, 16x32 sprites, in the grid's medals' tiles and the last 8 tiles there are, so FOREST has
   5 tiles left. Colours 14 and 15 of our car's palette: white, or gold, silver or bronze. The line's pictures and the letters are in Word RAM just before 0x10000
   (`EXTRA_AT`), after the panels' maps: about 4KB is left there.
+
+## Snow, rain and fog (SNOW, TARMAC and CHANGING)
+- `weather.h`, on plane A where the canopy would be, so a course has trees or weather, not both, and no tilt. `WEATHER` in `gen_game.py` says what each course starts with; FALL, FOG and RUSH change it while driving.
+- **Snow and rain:** each line of the screen shows a row of the plane from a table that's a logarithm of its distance below the horizon. Sliding all the rows along makes flakes come out of the horizon,
+  growing and speeding up, for one table lookup a line. The faster we go the faster they come. They can't spread sideways, and don't show against the sky, which is the backdrop's.
+- **Fog:** eight rows of dots from clear to solid. `road.s` notes where each piece of the course is, so fog goes by real distance and a crest close by is clear. It covers the rivals too, because they're low priority
+  like the road. The banner isn't fogged. From FOG 5 it covers the mountains.
+- Art: `art/weather.png`. Colours 13-15 of the backdrop's palette, per course (`SHADES`, or the last three columns of `art/course-colours.png`).
 
 ## The canopy (FOREST and PINES)
 - **A carpet of treetops, with the skew reversed in the art.** Every piece of the course (4m) has a row of overlapping crowns across it, with a gap for the

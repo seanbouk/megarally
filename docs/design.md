@@ -220,7 +220,11 @@ In order: 1. start line, countdown and finish (built 31 December); 2. a banner o
 **What the banner cost** (emulator, whole autopilot races with rivals, about 6,000-8,000 frames; dropped frames with it / without it): FOREST 11/2, PINES 27/19, SNOW 3/3, CRESTS 6/6, BANKS 35/1,
 MIX 94/84. So about 3 a lap in FOREST, 11 on BANKS, where the view is tilted. One flat panel facing us is affordable; the limit is copying to video memory, not drawing. A box
 beside the road would need its tiles (up to 128) and copying at the same time as two cars.
-Other stages' effects, one each, not built: fog painted into the road's narrow (far) rows; falling snow or dust on plane A, in place of a canopy; night, the same;
+**Order changed (Sean, 31 December):** no proper courses yet. Finish the development first, tweak until it's fun, then make courses, cars and final art together. Now: the alternatives to canopies.
+Snow, rain and fog are built (31 December, waiting for a verdict). Emulator, whole autopilot races, dropped frames with / before: rain 10/3, fog 7/7, snow 4/3. Next: a cuboid beside the road, measured.
+Others offered: rock walls (the canopy's method), night with headlights, long shadows, wet road reflections, dust behind rivals, small roadside signs and people, a helicopter and its shadow.
+
+Other stages' effects, one each, as first planned: fog painted into the road's narrow (far) rows; falling snow or dust on plane A, in place of a canopy; night, the same;
 sunset colours with long shadows on the road; a wet road or fjord with the car upside down below it.
 
 ## Screen layout and timers

@@ -151,7 +151,7 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
         return 0;
     }
     if (part == 8) {                    /* into the trees at every angle and speed, from every piece that has them */
-        for (u16 k = 0; k < sizeof courses / sizeof *courses; k++) if (courses[k].roof) {
+        for (u16 k = 0; k < sizeof courses / sizeof *courses; k++) if (courses[k].roof && courses[k].roof < WEATHER) {
             int runs = 0, spins = 0, taps = 0, deep = 0, longest = 0; double out_speed = 0, in_speed = 0, worst = 0, aside = 0;
             for (int from = 0; from < courses[k].n; from += 3) for (int dir = -1; dir < 2; dir += 2) for (int deg = 5; deg <= 90; deg += 17) for (int go = 600; go <= 2800; go += 550) {
                 start(k << 4); if (co->seg[from].gap[0] == 255) continue;
