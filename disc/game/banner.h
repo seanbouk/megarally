@@ -61,6 +61,7 @@ static __attribute__((noinline)) void place_banner(void) {
     if (z < 700) return;
     s16 sc = divu((u32)FOCAL * 128 * 256, z);
     s16 top = (hor + (s16)(muls(eye - ground_at - BOARD_HIGH, sc) >> 11)) >> 4, low = (hor + (s16)(muls(eye - ground_at - BOARD_LOW, sc) >> 11)) >> 4;
+    inf.mist[1] = mist(sc);
     s16 foot = (hor + (s16)(muls(eye - ground_at, sc) >> 11)) >> 4;
     if (low <= VIEW_TOP || foot - hid <= low) return;
     s16 w = muls(size(c), (s16)(muls(sc, 12) >> 8)) >> 14;          /* narrower when we're turned from it */

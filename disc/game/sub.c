@@ -4,7 +4,7 @@
 #include "shared.h"
 
 typedef struct { s32 x, z; s16 y, head; s8 bank; u8 side, gap[2]; } Seg;     /* one 4m piece of centreline; gap: to the canopy's edge, left and right, 1/4 m */
-typedef struct { const Seg *seg; u16 n; u8 surf[2], roof; } Course;      /* surf: what each of its looks is: GRAVEL...; roof: 0, or which canopy it has: 1... */
+typedef struct { const Seg *seg; u16 n; u8 surf[2], roof, ramp; } Course;      /* surf: what each of its looks is: GRAVEL...; roof: 0, or which canopy it has: 1... */
 enum { GRAVEL, TARMAC, SNOW };
 typedef struct { s16 row, tall, most, stem; } Strip;                 /* the canopy's picture, for each 4 pixels of gap (most: lines to stretch it over; stem: the row to repeat below that): see roof.h */
 #include "strips.h"
@@ -146,10 +146,14 @@ static void set_width(void) {
 
 static void clear_puffs(void);
 static void set_surfaces(void);
+static u8 fogged;                /* this course has weather */
 static void set_weather(void);
+static u16 mist(u16 scale);
+#define CANOPY (co->roof && co->roof < WEATHER)
 static __attribute__((noinline)) void start(u16 cmd) {
     co = &courses[(cmd >> 4) & 15]; car = cmd & 15; this_car(); boost = 0;
     const Seg *s = co->seg;
+    fogged = co->roof == WEATHER && !(cmd & (CMD_SPLIT | CMD_SHOW));
     if (co->roof == WEATHER) { val[T_FALL] = weathers[(cmd >> 4) & 15][0]; val[T_FOG] = weathers[(cmd >> 4) & 15][1]; }
     set_weather();
     set_heights(); set_width(); set_surfaces(); clear_puffs();
@@ -528,7 +532,7 @@ static __attribute__((noinline)) void step(u16 pad) {
         }
         s = &co->seg[seg];
     }
-    if (co->roof && co->roof < WEATHER && !split_on && !open_field) trees(s);
+    if (CANOPY && !split_on && !open_field) trees(s);
     s16 wide_of = lat < 0 ? -lat : lat, away = wide_of - (strayed < 0 ? -strayed : strayed);
     if (wide_of < 3072 && !rolling) rolled = 0;
     if (!open_field && (wide_of > 6400 || (wide_of > 3072 && away >= 0 && !rolling && !flying && !rolled))) {      /* lost, and not on its way back: back on the road */
@@ -668,7 +672,6 @@ void odd_strip(Road *r) {
 
 #include "roof.h"
 #include "weather.h"
-static u16 steps_now;            /* steps since the last frame */
 
 static __attribute__((noinline)) void road(void) {
     roofed = co->roof && !split_on;
@@ -685,12 +688,12 @@ static __attribute__((noinline)) void road(void) {
 
     s16 y = rd.y;
     s16 lasthx = y < rd.bottom ? lhs[y * 2 + 1] : 0, *v = &lvs[y], *h = &lhs[y * 2];
-    s16 sky = split_on || roofed ? 130 : 2;                                /* rows 2 and 3, with 0 and 1 spare (gen_game.py). Split: sky-coloured rows, as there's no backdrop */
+    s16 sky = split_on || (roofed && !fogged) ? 130 : 2;                                /* rows 2 and 3, with 0 and 1 spare (gen_game.py). Split: sky-coloured rows, as there's no backdrop */
     for (; y > VIEW_TOP; ) { y--; *--v = sky - y; *--h = lasthx; *--h = rd.turn; }   /* sky: the see-through rows */
 
     /* the backdrop's horizon is at row 256 of its plane */
     inf.sky[0] = 256 - (hor >> 4);
-    if (roofed) { if (co->roof == WEATHER) weather(rd.y, steps_now); else roof(rd.y); }
+    if (roofed) { if (fogged) weather(rd.y); else roof(rd.y); }
 }
 
 static void tilt(void) {
@@ -701,13 +704,14 @@ static void tilt(void) {
         half_lines(&FR->vst[who], &FR->hs[VIEW_TOP * 2 + who], &lvs[VIEW_TOP], &lhs[VIEW_TOP * 2], who ? 80 : -80);
         return;
     }
-    if (roofed && !show) {
+    if (roofed && !fogged && !show) {
         inf.mode = M_ROOF;
         both_planes(FR->vst, &avs[VIEW_TOP], &lvs[VIEW_TOP]);
         return;
     }
     if (!k) {
         copy_vs(FR->vs, &lvs[VIEW_TOP]);
+        if (fogged) { u32 *a = (u32 *)FR->vst; const u32 *b = fog_cols; for (u16 i = FOG_LINES / 8 + 1; i; i--) { *a++ = *b++; *a++ = *b++; *a++ = *b++; *a++ = *b++; *a++ = *b++; *a++ = *b++; *a++ = *b++; *a++ = *b++; } }
         return;
     }
     /* split into even and odd lines, with sky above, so a column is one straight read */
@@ -778,6 +782,7 @@ static void afford(const Info *f) {
     /* how much the main CPU can still copy: a car is 2KB, a shadow 1KB. Any more and it's not ready when the picture starts */
     s16 room = tilted ? 3100 : 6144;
     if (new_big) room -= 768;
+    if (fogged) room -= 768;                                     /* the colours and the snow */
     if (f->banner.cols) { room -= 384; spent += 24; }             /* its sprites take time as well; and some to spare */
     if (f->banner.fresh) { spent += board_ticks; room -= f->banner.cols * 96; }
     parts[0] = parts[1] = shades = done = 0;
@@ -973,7 +978,6 @@ int main(void) {
             if (tun == T_SIDE || tun == T_PACE) set_surfaces();
         }
         if (n > 4) n = 4;
-        steps_now = n;
         u16 racing = !split_on && !show && val[T_CARS] == 2;
         static u16 going;
         if (waiting) { going = 50; waiting = waiting > n ? waiting - n : 0; }

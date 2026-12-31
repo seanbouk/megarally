@@ -51,12 +51,15 @@ work starts at the vblank interrupt (line 224), not at line 208.
   (`EXTRA_AT`), after the panels' maps: about 4KB is left there.
 
 ## Snow, rain and fog (SNOW, TARMAC and CHANGING)
-- `weather.h`, on plane A where the canopy would be, so a course has trees or weather, not both, and no tilt. `WEATHER` in `gen_game.py` says what each course starts with; FALL, FOG and RUSH change it while driving.
-- **Snow and rain:** each line of the screen shows a row of the plane from a table that's a logarithm of its distance below the horizon. Sliding all the rows along makes flakes come out of the horizon,
-  growing and speeding up, for one table lookup a line. The faster we go the faster they come. They can't spread sideways, and don't show against the sky, which is the backdrop's.
-- **Fog:** eight rows of dots from clear to solid. `road.s` notes where each piece of the course is, so fog goes by real distance and a crest close by is clear. It covers the rivals too, because they're low priority
-  like the road. The banner isn't fogged. From FOG 5 it covers the mountains.
-- Art: `art/weather.png`. Colours 13-15 of the backdrop's palette, per course (`SHADES`, or the last three columns of `art/course-colours.png`).
+`WEATHER` in `gen_game.py` says what each course starts with; FALL, FOG and RUSH change it while driving. One player only, and not with a canopy or tilt.
+- **Fog is the road's palette, changed line by line.** `ramp()` makes the palette at 16 steps from clear to fog, choosing colours that don't tint. The sub CPU (`weather.h`) works out which step each line
+  is at, by real distance, so a crest close by is clear. `hint_fog` writes two colours a line, taking the eight pairs in turn, so a colour can lag its line by up to 8. The frame starts with the palette of the road's far end.
+- **Dither:** the far rows of the road are one flat shade each. `dither()` in `main.c` remakes those tiles as a chequer of each colour's light and dark shades; the two change on different lines.
+- **The sky** is a plane of one fog-coloured tile. Rivals and the banner have a palette for each step (`rival_pals`, `banner_pals`), picked by how far off they are. The banner borrows the backdrop's palette.
+- **Snow and rain are a starfield of 32 sprites** (`flakes.h`), on the main CPU while the picture's being shown. Each is a point in front of the camera; it moves by how far the camera did, and is thrown back when it leaves. A snow
+  sprite is a cluster of three flakes, a rain sprite one or two streaks. They come last in the sprite list, so if a line has too many sprites the snow goes, not the cars.
+- **Not checked on hardware:** by the instruction timings the colour writes land a little way into the next line, and a real console draws a dot where that happens. Look for specks near the left edge.
+- Art: `art/weather.png`. Backdrop colours 13-15, per course (`SHADES`, or the last three columns of `art/course-colours.png`): a far flake, a flake, the fog.
 
 ## The canopy (FOREST and PINES)
 - **A carpet of treetops, with the skew reversed in the art.** Every piece of the course (4m) has a row of overlapping crowns across it, with a gap for the

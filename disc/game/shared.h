@@ -35,6 +35,10 @@ typedef struct {
              struct { s16 x, top, foot; u16 wide; } post[2]; } banner;     /* wide: 0 not in sight, or which picture, 1-3 */
 #define BANNER_WIDE 312       /* pixels, at most: 39 columns of 3 tiles */
 #define WEATHER 3             /* a course's roof: 1 or 2 is a kind of tree, this is snow, rain or fog (weather.h) */
+    u16 mist[2];              /* how fogged the rival and the banner are, 0-15 */
+    u16 fall;                 /* 1 snow, 2 rain */
+    s16 go, slide, swing, horizon, spare;                        /* how the camera has moved since the last frame, for the snow and rain: forwards and right, 1/128 m; turned right; the horizon's line */
+#define FOG_LINES 112         /* from the top of the view. Two colours of the road's palette for each: at the start of vst */
     struct { s16 y; u16 tile; s16 x; } puff[2][PUFFS];           /* 16x16; tile: from PUFF_TILE */
     u16 speed;                /* km/h */
     u16 lap;                  /* 1..LAPS */

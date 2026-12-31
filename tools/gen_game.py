@@ -12,6 +12,7 @@ The road plane is 512x512: four sets of 128 rows. Each row of a set is a road of
 (row_width below), so choosing a row chooses a width; the last row is road all the way across. Sets: 0 grass light, 1 grass dark,
 2 cliff and water (or tarmac) light, 3 the same dark. The first four rows of set 0 are see-through, for the sky.
 """
+import itertools
 import math, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import canopy
@@ -270,11 +271,49 @@ def big_px(x, y):                      # the small lettering, three times as wid
 big_img, _ = swap('big-letters', [[big_px(x, y) for x in range(256)] for y in range(32)], [0] * 14 + [md(7, 7, 7), md(5, 5, 5)], new_colours=False)
 big_art = b''.join(pack([big_img[ty + y][k * 16 + tx + x] for y in range(8) for x in range(8)]) for k in range(16) for tx in (0, 8) for ty in (0, 8, 16, 24))
 
+# ---- snow and rain, as sprites at every size: art/weather.png, 32x32 cells, ten across. Snow, small to large, then six lengths of rain: straight, slanting, slanting more. See flakes.h
+SNOW_PX, SNOW_WIDE = (4, 5, 6.3, 8, 10, 12.7, 16, 20, 25, 32), (1, 1, 1, 1, 2, 2, 2, 3, 4, 4)
+RAIN_PX, RAIN_HIGH = (3, 5, 8, 12, 18, 28), (1, 1, 1, 2, 3, 4)
+
+
+def fall_px(k, x, y):
+    if k < 10:
+        px, w = SNOW_PX[k], SNOW_WIDE[k] * 8
+        r = max(.55, px * .062)
+        for fx, fy, big in ((-.36, -.22, 1), (.3, -.38, .8), (.1, .36, 1.15)):
+            cx, cy = w / 2 + fx * px, w / 2 + fy * px
+            if max(abs(x + .5 - cx), abs(y + .5 - cy)) <= r * big and math.hypot(x + .5 - cx, y + .5 - cy) <= r * big * 1.25:
+                return 1 if k > 3 else 2
+        return 0
+    n, slant = (k - 10) % 6, (0, .25, .6)[(k - 10) // 6]
+    size, top = RAIN_PX[n], RAIN_HIGH[n] * 4 - RAIN_PX[n] / 2
+    for cx, drop in ((8, 0),) if slant or n > 4 else ((3, 0), (12, -1)):
+        d = y + .5 - top - drop
+        if 0 <= d < size and x == int(cx + (d - size / 2) * slant):
+            return 1 if d > size / 2 else 2
+    return 0
+
+
+fall_img, _ = swap('weather', [[fall_px(y // 32 * 10 + x // 32, x & 31, y & 31) if y // 32 * 10 + x // 32 < 28 else 0 for x in range(320)] for y in range(96)], [0, md(7, 7, 7), md(5, 5, 6)] + [0] * 13, new_colours=False, slots=range(1, 3))
+fall_tiles, fall_at = [], []
+for k in range(28):
+    fall_at.append(len(fall_tiles))
+    w, t = (SNOW_WIDE[k],) * 2 if k < 10 else (2, RAIN_HIGH[(k - 10) % 6])
+    fall_tiles += [[fall_img[k // 10 * 32 + cy * 8 + y][k % 10 * 32 + cx * 8 + x] for y in range(8) for x in range(8)] for cx in range(w) for cy in range(t)]
+fall_art = b''.join(bytes(t[i] << 6 | t[i + 1] << 4 | t[i + 2] << 2 | t[i + 3] for i in range(0, 64, 4)) for t in fall_tiles)      # two bits a pixel
+fall_at = fall_at[:10] + [a for a in fall_at[10:]]
+DITHER_TILE = total + 1 + len(fall_tiles) + 129             # after the snow and the banner
+pairs = [{ROAD_L: ROAD_D, GR_L: GR_D, RK_L: RK_D, WA_L: WA_D}, {ROAD_L: ROAD_D, GR_L: GR_D, TAR_L: TAR_D}]
+for t, m, _, _ in pictures:
+    far = {struct.unpack_from('>H', m, (s * 16 + y) * 128 + x * 2)[0] & 0x7FF for s in range(4) for y in range(4) for x in range(64)}
+    print('fog: %d far tiles of %d' % (len(far), 1336 - DITHER_TILE))
+    assert DITHER_TILE + len(far) <= 1336, 'too many tiles in the far part of the road for fog'
+
 ROOF_COLOURS = {'canopy': [md(3, 2, 1), md(0, 1, 1), md(0, 2, 1), md(1, 3, 1), md(3, 4, 1), md(5, 6, 2)],
                 'canopy-pine': [md(3, 2, 1), md(0, 1, 1), md(0, 2, 2), md(1, 3, 2), md(4, 5, 6), md(7, 7, 7)]}
 ROOF_TILE = total
 roof_art, roof_offs, roof_sizes, roof_pals = b'', [], [], []
-extra = line_map + b''.join(map(pack, line_tiles)) + big_art          # goes after the maps of the cars' panels
+extra = line_map + b''.join(map(pack, line_tiles)) + big_art + fall_art          # goes after the maps of the cars' panels
 EXTRA_AT = 0x10000 - len(extra)
 open(OUT + '/extra.bin', 'wb').write(extra)
 for kind in canopy.KINDS:
@@ -423,28 +462,28 @@ COURSES = [  # name, points, segments, height(t) in metres, bank strength, roads
 assert [c[0] for c in COURSES] == NAMES
 
 
-# ---- snow, rain and fog: art/weather.png, 16 tiles of snow, 16 of rain, then 8 of fog, from clear to solid. Colours 13-15 of the backdrop's palette
-WEATHER = {'TARMAC': (2, 4), 'CHANGING': (0, 8), 'SNOW': (1, 3)}          # which falls (1 snow, 2 rain), and how much fog
-SHADES = {'TARMAC': (md(4, 5, 6), md(6, 6, 7), md(5, 6, 6)), 'CHANGING': (md(5, 5, 6), md(6, 6, 7), md(6, 6, 6)), 'SNOW': (md(5, 6, 7), md(7, 7, 7), md(6, 6, 7))}
-BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
-
-
-def weather_px(x, y):
-    k, x, row, y = x >> 3, x & 7, y >> 3, y & 7
-    if row == 2:
-        return 15 if k < 8 and BAYER[(y & 3) * 4 + (x & 3)] * 7 < k * 16 else 0
-    ax, ay = hsh(k, row, 1) % 6, hsh(k, row, 2) % 6
-    if row == 0:                      # flakes
-        size = 1 + k % 3 // 2
-        return 14 if ax <= x <= ax + size and ay <= y <= ay + (k & 1) else 0
-    return (14 if y > ay else 13) if x == ax and ay - 2 <= y <= ay + 2 else 0
-
-
-weather_img, _ = swap('weather', [[weather_px(x, y) for x in range(128)] for y in range(24)], [0] * 13 + list(SHADES['CHANGING']), new_colours=False, slots=range(13, 16))
-weather_tiles = b''.join(pack([weather_img[k // 16 * 8 + y][k % 16 * 8 + x] for y in range(8) for x in range(8)]) for k in range(40))
+# ---- weather: what falls on which course (1 snow, 2 rain) and how much fog. Then colours: a flake far off, a flake, and the fog
+WEATHER = {'TARMAC': (2, 5), 'CHANGING': (0, 8), 'SNOW': (1, 5)}
+SHADES = {'TARMAC': (md(6, 6, 7), md(7, 7, 7), md(4, 5, 5)), 'CHANGING': (md(6, 6, 7), md(7, 7, 7), md(6, 6, 6)), 'SNOW': (md(7, 7, 7), md(7, 7, 7), md(5, 5, 6))}
 for name, p in zip(NAMES, course_pals):
     if name in WEATHER:                # art/course-colours.png can say otherwise
         p[29:32] = [a or b for a, b in zip(p[29:32], SHADES[name])]
+
+
+def ramp(pal, fog):
+    """The road's palette at 16 steps from clear to fog. Of the console's colours near each step, take the one that's closest without a tint: red, green and
+    blue rounded separately turn grey roads pink and green on the way"""
+    out = []
+    for l in range(16):
+        for i in range(16):
+            a, b = [[v >> s & 7 for s in (1, 5, 9)] for v in (pal[i], fog)]
+            want = [x + (y - x) * l / 15 for x, y in zip(a, b)]
+            def off(c):
+                d = [x - y for x, y in zip(c, want)]
+                return sum(x * x for x in d) + 3 * ((d[0] - d[1]) ** 2 + (d[1] - d[2]) ** 2 + (d[2] - d[0]) ** 2)
+            c = min(itertools.product(*[range(max(0, int(w) - 1), min(7, int(w) + 2) + 1) for w in want]), key=off) if 0 < l < 15 else (a, b)[l == 15]
+            out.append(md(*c) if i else 0)
+    return out
 
 
 def one_look(name, n, sf):             # it never changes to the road's second look, so it can have a start line
@@ -455,10 +494,11 @@ LINED = [one_look(name, n, sf) for name, _, n, _, _, sf in COURSES]
 for p, lined in zip(course_pals, LINED):
     if lined:
         p[LINE_L], p[LINE_D] = md(7, 7, 7), md(1, 1, 1)
+pals_of = dict(zip(NAMES, map(list, course_pals)))
 course_pals = b''.join(struct.pack('>32H', *p) for p in course_pals)
 
 blobs = [font, pictures[0][0].pack(), pictures[0][1], back.pack(), back_map, pictures[1][0].pack(), pictures[1][1], car_pals, struct.pack('>16H', *hud_pal),
-         puffs[0], medal_tiles, struct.pack('>12H', *medal_pal), puffs[1], course_pals, weather_tiles]
+         puffs[0], medal_tiles, struct.pack('>12H', *medal_pal), puffs[1], course_pals]
 head, body, off = [], b'', len(blobs) * 8
 for b in blobs:
     b += b'\0' * (-len(b) % 4)
@@ -468,7 +508,9 @@ art = struct.pack('>%dI' % len(head), *head) + body
 print('art.bin %.1fKB of 64' % (len(art) / 1024))
 assert len(art) <= 65536
 open(OUT + '/art.bin', 'wb').write(art)
-open(OUT + '/art.h', 'w').write('#define ROAD_BASE %d\n#define BACK_BASE %d\n#define CAR_TILE %d\n#define ROOF_TILE %d\n#define ROOF_AT 0x%x\n#define EXTRA_AT 0x%x\n#define LINE_TILE %d\n#define LINE_TILES %d\n#define BIG_AT %d\n#define BIG_LETTERS "%s"\n#define ROOF_OFFS {%s}\n#define ROOF_SIZES {%s}\n'
+open(OUT + '/art.h', 'w').write('#define FLAKES_AT 0x%x\n#define FLAKE_TILES %d\n#define SNOW_AT {%s}\n#define SNOW_WIDE {%s}\n#define RAIN_AT {%s}\n#define RAIN_HIGH {%s}\n#define DITHER_TILE %d\n#define ROAD_TILES %d\n#define DITHER {%s}\n' % (
+    0x10000 - len(fall_art), len(fall_tiles), ','.join(map(str, fall_at[:10])), ','.join(map(str, SNOW_WIDE)), ','.join(map(str, fall_at[10:])), ','.join(map(str, RAIN_HIGH)), DITHER_TILE, road_tiles,
+    ','.join('{%s}' % ','.join(str(p.get(i, i)) for i in range(16)) for p in pairs)) + '#define ROAD_BASE %d\n#define BACK_BASE %d\n#define CAR_TILE %d\n#define ROOF_TILE %d\n#define ROOF_AT 0x%x\n#define EXTRA_AT 0x%x\n#define LINE_TILE %d\n#define LINE_TILES %d\n#define BIG_AT %d\n#define BIG_LETTERS "%s"\n#define ROOF_OFFS {%s}\n#define ROOF_SIZES {%s}\n'
                                 % (ROAD_BASE, BACK_BASE, CAR_TILE, ROOF_TILE, ROOF_AT, EXTRA_AT, ROAD_BASE + LINE_FROM, len(line_tiles), EXTRA_AT + len(line_map) + 32 * len(line_tiles), BIG, ','.join(map(str, roof_offs)), ','.join(map(str, roof_sizes))))
 
 
@@ -508,9 +550,10 @@ for ci, (name, pts, n, hf, bank, sf) in enumerate(COURSES):
         h.write('{%d,%d,%d,%d,%d,%d,{%d,%d}},\n' % ((round(p[i][0] * 128), round(p[i][1] * 128), round(hf(i / n) * 128),
                                               (round(head[i] * 65536 / (2 * math.pi)) + 32768) % 65536 - 32768, b, int(sf(i / n) or LINED[ci] and i in (1, 2))) + gaps(name, i, n)))
     h.write('};\n')
-h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d,{%d,%d},%d}' % ((i, c[2]) + look_of(c[0])[1] + (roof_no(c[0]),)) for i, c in enumerate(COURSES)))
+h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d,{%d,%d},%d,%d}' % ((i, c[2]) + look_of(c[0])[1] + (roof_no(c[0]), [n for n in NAMES if n in WEATHER].index(c[0]) if c[0] in WEATHER else 0)) for i, c in enumerate(COURSES)))
 h.write('static const u8 weathers[][2] = {%s};\n' % ','.join('{%d,%d}' % WEATHER.get(c[0], (0, 0)) for c in COURSES))
-h.write('static const u8 rush[180] = {%s};\n' % ','.join(str(round(34 * math.log(max(d, 4) / 4))) for d in range(180)))
+h.write('static const u16 __attribute__((aligned(4))) ramps[][16][16] = {%s};\n' % ','.join('{%s}' % ','.join('{%s}' % ','.join(map(str, v[l * 16:l * 16 + 16])) for l in range(16))
+                                                                for v in (ramp(pals_of[n][:16], pals_of[n][31]) for n in NAMES if n in WEATHER)))
 h.write('static const s16 sintab[1024] = {%s};\n' % ','.join(str(round(16384 * math.sin(i * math.pi / 512))) for i in range(1024)))
 h.write('static const u16 sectab[257] = {%s};\n' % ','.join(str(round(4096 * min(15.9, 1 / max(.01, math.cos(i * math.pi / 512))))) for i in range(257)))
 h.write('static const u16 atantab[257] = {%s};\n' % ','.join(str(round(math.atan(i / 256) * 32768 / math.pi)) for i in range(257)))

@@ -1,57 +1,66 @@
-/* Sub CPU: snow, rain and fog, on plane A where the canopy would be. Included by sub.c. One player only, never with a tilted road.
-   The plane (load_road in main.c): rain in rows 0-127, the backdrop as usual at 192-319, snow in 320-447, then eight rows of fog, 8 lines each, from clear to solid.
-   Falling things: each line of the screen shows the row 'rush' says, which is a logarithm of how far it is below the horizon. So sliding all the
-   rows along makes them come out from the horizon, growing and speeding up. They can't spread sideways: a line only moves as a whole.
-   Fog: road.s notes where each piece of the course is, so it goes by real distance, and a crest close by isn't foggy. */
-#define RAIN_ROW 0
-#define SNOW_ROW 320
-#define FOG_ROW  448
-#define THICK    5             /* with this much fog or more there are no mountains either */
-static u16 fog_at[8];          /* pixels a metre, 8.8, where each step of the fog starts */
-static u16 fallen;             /* rows, 1/64 */
+/* Sub CPU: fog, and how we move for the snow and rain. Included by sub.c. One player only, never with a tilted road.
+   Fog: the road's palette starts each frame as it should be at the top of the road. From there down, the line interrupts change two of its colours on every line, taking
+   the eight pairs in turn, to what they should be at that line's distance. 'ramps' has the palette at 16 steps of fog. road.s notes where each piece of
+   the course is, so it goes by real distance. The backdrop is all fog colour. Rivals and the banner have palettes of their own, by how far off they are.
+   Snow and rain are the main CPU's: see flakes() in main.c. */
+static u16 fog_at[17];         /* pixels a metre, 8.8, where each step of the fog starts: 15 is solid */
+static u32 fog_cols[FOG_LINES + 8];                              /* and the whole palette to start the frame with */
 
-static void set_weather(void) {                                  /* solid from 150m, down to 40m */
-    u16 full = 162 - 12 * val[T_FOG];
-    for (u16 i = 1; i < 8; i++) fog_at[i] = val[T_FOG] ? divu(65536UL * 7, divu(mulu(full, 14 + 5 * i), 7)) : 0;
+static s16 fog_clear;          /* where fog_cols is all clear from */
+
+static void set_weather(void) {
+    fog_clear = FOG_LINES;                                  /* the thicker, the nearer it starts, and the nearer it's solid */
+    u16 full = 145 - 9 * val[T_FOG], clear = 24 - 2 * val[T_FOG];
+    for (u16 i = 1; i < 16; i++) fog_at[i] = val[T_FOG] ? divu(65536UL * 15, mulu(full, i) + mulu(clear, 15 - i)) : 0;
 }
 
-static __attribute__((noinline)) void weather(s16 top, u16 steps) {
-    s16 from[9];                                                 /* the line each step of the fog comes down to */
-    s16 y = VIEW_END, was_y = VIEW_END << 4, level = 1;
-    u16 was = 65535, foggy = val[T_FOG], kind = val[T_FALL];
-    if (foggy) for (const Spot *s = spots; s < rd.spot && level < 8; s++) {
+static u16 mist(u16 scale) {
+    u16 i = 0;
+    if (fogged) while (i < 15 && scale < fog_at[i + 1]) i++;
+    return i;
+}
+
+static __attribute__((noinline)) void weather(s16 top) {
+    static s32 last_x, last_z; static u16 last_yaw;
+    s16 from[17];                                                /* the line each step of the fog comes down to */
+    s16 was_y = VIEW_END << 4, level = 1;
+    u16 was = 65535;
+    if (val[T_FOG]) for (const Spot *s = spots; s < rd.spot && level < 16; s++) {
         u16 scale = s->scale;
         if (s->y >= was_y || scale >= was) { if (scale < was) was = scale; continue; }       /* behind a crest */
-        while (level < 8 && scale < fog_at[level]) {
+        while (level < 16 && scale < fog_at[level]) {
             u16 part = was == 65535 ? 0 : divu((u32)(u16)(was - fog_at[level]) << 8, was - scale);
             if (part > 256) part = 0;
             from[level++] = (was_y - (s16)(muls(was_y - s->y, part) >> 8)) >> 4;
         }
         was = scale; was_y = s->y;
     }
-    while (level < 9) from[level++] = top;
-    from[8] = top;
+    while (level < 16) from[level++] = top;
 
-    fallen += mulu(steps, 24 + (muls(speed < 0 ? 0 : speed, val[T_RUSH]) >> 8));
-    s16 *v = &avs[VIEW_END], *hs = &lhs[VIEW_END * 2];
-    s16 clear = from[1] < top ? top : from[1] > VIEW_END ? VIEW_END : from[1], h = hor >> 4;
-    if (kind) {
-        s16 base = kind == 1 ? SNOW_ROW : RAIN_ROW, at = fallen >> 6, turn = rd.turn, d = y - 1 - h;
-        const u8 *r = &rush[d > 0 ? d : 0];
-        for (; y > clear; y--) {
-            s16 row = *r;
-            if (r > rush) r--;
-            *--v = base + ((row - at) & 127) - (y - 1);
-            hs -= 2; *hs = turn + (row >> kind);                 /* the wind */
-        }
-    } else for (s16 c = FOG_ROW - (y - 1); y > clear; y--) { *--v = c++; hs -= 2; }
-    for (u16 i = 1; i < 8; i++) {                                /* the dots stay put on the screen, or they'd crawl */
-        s16 to = i == 7 ? top : from[i + 1], row = FOG_ROW + i * 8;
-        if (to < top) to = top;
-        for (; y > to; y--) { *--v = row + ((y - 1) & 7) - (y - 1); hs -= 2; *hs = 0; }
+    const u16 (*ramp)[16] = ramps[co->ramp];
+    level = 15;
+    while (level && from[level] <= top) level--;                 /* what the top line of the road should be: so is everything above it, and the palette to start with */
+    const u32 *cols = (const u32 *)ramp[level];
+    u32 *to = fog_cols + FOG_LINES;
+    for (u16 i = 0; i < 8; i++) *to++ = cols[i];
+    to = fog_cols;
+    s16 y = 0;
+    for (; level; level--) {
+        s16 end = from[level] - VIEW_TOP;
+        if (end > FOG_LINES - 8) end = FOG_LINES - 8;            /* the last eight lines finish the job, whatever */
+        cols = (const u32 *)ramp[level];
+        for (; y < end; y++) *to++ = cols[y & 7];
     }
-    s16 to = foggy >= THICK ? VIEW_TOP : foggy ? h : y;           /* solid up to the foot of the mountains, or over them too */
-    if (to < VIEW_TOP) to = VIEW_TOP;
-    for (; y > to; y--) *--v = FOG_ROW + 60 - (y - 1);
-    for (s16 c = inf.sky[0]; y > VIEW_TOP; y--) *--v = c;
+    /* the rest is clear, and it still is from last time below where that began */
+    cols = (const u32 *)ramp[0];
+    s16 clear = y;
+    for (; y < fog_clear; y++) *to++ = cols[y & 7];
+    fog_clear = clear;
+
+    s16 dx = cam_x - last_x, dz = cam_z - last_z, turned = yaw - last_yaw;
+    last_x = cam_x; last_z = cam_z; last_yaw = yaw;
+    if (size(dx) > 1000 || size(dz) > 1000) dx = dz = turned = 0;        /* the start of a race */
+    inf.fall = val[T_FALL]; inf.horizon = hor >> 4; inf.swing = turned;
+    inf.go = muls((muls(dx, view_s) + muls(dz, view_c)) >> 14, val[T_RUSH]) >> 3;
+    inf.slide = (muls(dx, view_c) - muls(dz, view_s)) >> 14;
 }

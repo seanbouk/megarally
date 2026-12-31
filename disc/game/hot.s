@@ -103,6 +103,39 @@ view_end:                               | line 208: screen off, no more line int
         move.w  #0x8A0F,VCTRL           | the VDP starts counting to the next one (line 15) at line 0,
         rte                             | which can be before the main program is ready
 
+| Fog: hint_flat's value, then two colours of the road's palette (weather.h). The address is left ready for the next line's scroll value,
+| which has to go first. By the instruction timings the colours land
+| a little way into the next line, so a real console may show specks near the left edge: not seen on hardware yet.
+        .globl  hint_fog, hint_fog_ptr, fog_table, fog_where
+hint_fog:
+        .word   0x33F8                  | move.w (hint_fog_ptr).w,(VDATA).l
+hint_fog_ptr: .word 0
+        .long   VDATA
+        .word   0x23F8                  | move.l (fog_where...).w,(VCTRL).l
+fog_w:  .word   0
+        .long   VCTRL
+        .word   0x23F8                  | move.l (fog_table...).w,(VDATA).l
+fog_t:  .word   0
+        .long   VDATA
+        move.l  #0x40020010,VCTRL
+        addq.w  #2,(hint_fog_ptr).w
+        addq.w  #4,(fog_w).w
+        addq.w  #4,(fog_t).w
+        cmpi.w  #fog_table+448,(fog_t).w        | FOG_LINES * 4
+        beq.s   1f
+        rte
+1:      move.w  (hint_fog_ptr).w,(hint_ptr).w   | the rest is plain road
+        move.w  #0x8F00,VCTRL
+        move.l  #0x40020010,VCTRL
+        move.w  #hint_flat,0xA12006
+        rte
+        .globl  fog_ready
+fog_ready:                              | void: start again from the top
+        move.w  #vs_table,(hint_fog_ptr).w
+        move.w  #fog_where,(fog_w).w
+        move.w  #fog_table,(fog_t).w
+        rts
+
 | Line 15: screen on. The next one comes at line 31, then at every line or every second line.
         .globl  hint_top, hint_next, hint_rate, hint_none
 hint_top:
@@ -204,4 +237,6 @@ pad_hit:  .space 2
 hint_next: .space 2
 hint_rate: .space 2
 vs_table:  .space 360
+fog_table: .space 480
+fog_where: .space 448
 vst_table: .space 3568
