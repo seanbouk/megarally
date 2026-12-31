@@ -62,13 +62,16 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - `trees` in `sub.c`: solid 1m in from the edge that's drawn (`TREES_IN`), so the car's side goes under the leaves first. A touch bounces it off and turns the nose
   along the road.
 - **Flat spin:** hitting at more than SPIN (a live setting, half metres a second sideways; 4 to start with) and over 31km/h along the course. One whole turn in 70 steps, slowing all
-  the way, ending facing along the course. The end that hit is pushed away from the trees, which decides the direction. It can't be steered.
+  the way, ending facing along the course. It can't be steered.
 - The front of a wood, from a clearing, is `front_of_trees`. Rows are drawn level across the screen, so it's judged along the camera's view: far off the road
   that can be 8m from where the course says.
 - Rivals keep out of the trees too, and bounce if knocked into them. `drive_test.sh` part 8 drives into them from everywhere.
-- When there's no time at all, `afford` leaves the cars' pictures alone for a frame (`FULL_UP`), never two running. Before, one part was always drawn, and a dropped frame
-  led to more. It took MIX from 151 dropped frames to 65 when thrown about.
-- ROOF (height of the treetops, quarter metres) and GAP (width, eighths) are live settings.
+- **Which way:** the trees drag on the side that touches them, so it turns towards them: trees on the left, spin to the left (Sean).
+- **How smooth:** a spin needs a new picture of the car every second frame. At 6-12 a second against a 50fps road it looked broken (Sean: "super low framerate?"). `afford` gives a
+  spinning car two thirds of its picture one frame and the rest the next, or if that won't fit (PINES) draws all of it every time and lets the whole game run at 25fps till it's over.
+- **Sharing out the cars' drawing** (`afford`): a car is drawn in three parts (about 2ms each), as time allows. The next turn goes to the car whose picture is most out of date
+  (`stale`), not to each in turn. The time used so far is this frame's own, not last frame's: a dropped frame means two steps to catch up, and not
+  counting that kept the game stuck at 25fps. In hard driving with a rival in sight ours is redrawn 15-20 times a second on the heavy courses, 41 on SNOW.
 
 ## The printed car
 - `gen_car.py` draws one picture per panel (as 32x32 stamps, one map each) and `panels.h`, which

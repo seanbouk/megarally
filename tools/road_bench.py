@@ -33,8 +33,8 @@ def run(c):
     print('course %d: road %.2fms average, %.2fms worst' % (c, sum(cyc) / len(cyc) / 12500, max(cyc) / 12500))
     return [r.split('|', 1)[1] for r in pick]
 from concurrent.futures import ThreadPoolExecutor
-# 8 has the canopy
-got = [r for x in ThreadPoolExecutor(6).map(run, (0, 1, 2, 3, 4, 8)) for r in x]
+# 8 and 9 have a canopy
+got = [r for x in ThreadPoolExecutor(6).map(run, (0, 1, 2, 3, 4, 8, 9)) for r in x]
 if sys.argv[1:] == ['save']:
     open(REF, 'w').write('\n'.join(got))
     print('saved', len(got), 'frames')

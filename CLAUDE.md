@@ -38,7 +38,7 @@ hardware.
   places, medals, saving and the medal grid are in and liked. Nine cars with their own size and handling are in (`docs/cars.md`;
   Sean: "feels fine", and is sitting on it). Surfaces (gravel, tarmac, snow) and a palette per course are in and liked.
 - Step 5 (top layer): FOREST and PINES have trees the car drives under (`roof.h`; how-it-works.md, "The canopy"). Sean likes the carpet of
-  treetops with trunks and branches ("looks great"). The trees are solid, and a hard hit is a flat spin: waiting for Sean's verdict, with PINES. Buildings won't work this way;
+  treetops with trunks and branches ("looks great"). The trees are solid, and a hard hit is a flat spin (Sean: "feels okay"; its direction and framerate were then fixed, waiting for a verdict). PINES: "fine". Buildings won't work this way;
   trackside panels and boxes are to be tried and measured later (design.md, "Canopy / top layer").
 - It runs on Sean's Mega SD (build 5, 30 December: races and saving work, "all good"). Frame drops haven't been measured there.
   See `docs/dev-setup.md`, "Mega SD". Raise `disc/version.txt` for every disc

@@ -269,7 +269,8 @@ static void throw_dirt(u16 amount, u16 off) {                    /* off: bit 0 l
 
 /* ---- the trees at the sides of a course with a canopy. They're solid a little way in from their edge, so the car's side
    goes under the leaves first. A gentle touch bounces off. A hard one knocks the car into a flat spin: one whole
-   turn, slowing down all the way, that ends facing along the course. The end that hit is pushed away from the trees, so that says which way round. */
+   turn, slowing down all the way, that ends facing along the course. The trees drag on the side that touches them,
+   so it turns towards them: trees on the left, spin to the left. */
 /* Off the road by a clearing, about to run into the front of the trees? Returns 0 if they don't start near here. Each row is drawn level across the screen, so it has to be judged the way
    the camera looks, not the way the course runs: 12m off the road those can be 8m apart. */
 static u16 front_of_trees(void) {
@@ -336,7 +337,7 @@ static __attribute__((noinline)) void trees(const Seg *s) {
     if (spinning) return;
     if (val[T_SPIN] && out > (s16)mulu(val[T_SPIN], 41) && size(on) > SPIN_SPEED) {
         spinning = SPIN_STEPS;
-        to_turn = ((s16)turned > 0 ? -65536 : 65536) - (s32)(s16)turned;
+        to_turn = (right ? 65536 : -65536) - (s32)(s16)turned;
     } else {                                                     /* the nose is pushed round to run along them */
         s16 by = (out >> 1) + 60;
         turning = right ? -by : by;
@@ -394,7 +395,7 @@ static __attribute__((noinline)) void step(u16 pad) {
     turning += by ? by : lag > 0 ? 1 : lag < 0 ? -1 : 0;
     if (spinning) {                                              /* quick at first; it slows down all the way round */
         const Seg *t = seg + 1 == co->n ? co->seg : s + 1;
-        to_turn -= divs(to_turn << 1, spinning + 1);
+        to_turn -= divs(to_turn + (to_turn >> 1), spinning + 1);
         if (!--spinning) to_turn = 0;
         heading = s->head + (s16)(muls(t->head - s->head, along) >> 9) - (u16)to_turn;
         turning = 0;
@@ -707,66 +708,83 @@ static u16 lapse(void) { u16 now = STOPWATCH & 0xFFF, d = (now - mark) & 0xFFF; 
 static Pose pose[2], held[2];       /* where they are now; what each picture being drawn shows */
 static u16 draw_these, ticks_cars;  /* bit 0: our car, bit 1: the rival */
 static u16 parts[2], shades, done;  /* this frame: parts of each car to draw, shadows, pictures finished */
-static u16 part_ticks[2][2] = { { 100, 100 }, { 100, 100 } };
+static u16 part_ticks[2][3] = { { 80, 70, 80 }, { 80, 70, 80 } };
 u16 drawn;
 
 /* called often while the road is worked out: draw the cars as soon as Word RAM is ours. The chip then
    works in Word RAM while the road carries on in our own memory, so neither slows the other. */
 void cars_when_ready(void) {
     if (drawn || !(MEMMODE & 2)) return;
-    u16 t = STOPWATCH, t0 = t;
+    u16 t = STOPWATCH;
     drawn = 1;
     chip_begin();
     for (u16 i = 0; i < 2; i++) if (shades >> i & 1) draw_shadow(&pose[i], i);
-    t = STOPWATCH;
     for (u16 i = 0; i < 2; i++) if (parts[i]) {
         if (parts[i] & 1) held[i] = pose[i];
-        draw_car(&held[i], i, parts[i]);
-        u16 now = STOPWATCH, d = (now - t) & 0xFFF;
-        t = now;
-        if (parts[i] == 3) part_ticks[i][0] = part_ticks[i][1] = (d >> 1) + 4;
-        else part_ticks[i][parts[i] - 1] = d;
+        draw_car(&held[i], i, parts[i], part_ticks[i]);
     }
-    ticks_cars = (t - t0) & 0xFFF;
+    ticks_cars = (STOPWATCH - t) & 0xFFF;
 }
 
 /* Share out the time that's left, going by how long things took last frame. Cars' pictures are drawn
-   in two parts, over two frames when it's tight; until one is finished the car moves with its old one. */
+   in three parts, over up to three frames when it's tight; until one is finished the car moves with its old one. */
 #define BUDGET 560             /* 1/651 of a frame */
+#define SPIN_BUDGET 635
 #define SHADE_TICKS 23
-#define FULL_UP 530            /* one part of a car is always drawn, unless it would go over this and one was drawn last frame */
 #define TILT_TICKS 180         /* the tilt tables and the longer road, which start suddenly */
-static u8 half[2], late[2];    /* half: its first part is done; late: frames since its shadow was drawn */
+static u8 half[2], late[2];    /* half: how many of its parts are done; late: frames since its shadow was drawn */
 static const void *rival_now, *pictured;       /* the rival on screen, and the one the picture is of */
 static u8 has_car, has_shade;  /* which of its pictures are finished */
+/* How different the car looks from its last picture, about 1/10 pixel; and it gets worse with time, as the wheels turn */
+static u16 waited[2];
+static u16 stale(u16 c) {
+    const Pose *p = &pose[c], *h = &held[c];
+    if (!(draw_these >> c & 1)) return 0;
+    if (c && !has_car) return 65535;
+    u16 turned = (size(p->yaw - h->yaw) >> 2) + (size(p->pitch - h->pitch) >> 2) + (size(p->roll - h->roll) >> 2);        /* 90 degrees: 4096 */
+    waited[c]++;
+    return (mulu(turned, p->size >> 4) >> 11) * 2 + (size(p->size - h->size) >> 2) + waited[c] * (c ? 3 : 6);
+}
 static void afford(const Info *f) {
-    static u8 turn, skipped;
     if (!(draw_these & 2)) rival_now = 0;
     if (rival_now != pictured) { pictured = rival_now; half[1] = late[1] = has_car = has_shade = 0; }
     u16 tilted = bank_now && tilt_set(), any = 0;
-    u16 spent = f->ticks_sim + f->ticks_road + (tilted && f->ticks_tilt < TILT_TICKS ? TILT_TICKS : f->ticks_tilt);
+    u16 spent = ((STOPWATCH - mark) & 0xFFF) + f->ticks_road + (tilted && f->ticks_tilt < TILT_TICKS ? TILT_TICKS : f->ticks_tilt);
     parts[0] = parts[1] = shades = done = 0;
     for (u16 i = 0; i < 2; i++) if (!(draw_these >> i & 1)) half[i] = late[i] = 0;
-    for (u16 tries = 0; tries < 2; tries++) {
-        u16 c = turn;
-        if (!(draw_these >> c & 1)) { turn ^= 1; continue; }
+    /* A flat spin needs a new picture every second frame, or it looks broken against a road that's moving smoothly. If two thirds of one fits in
+       a frame, that's how. If not, draw all of it every time: the whole game goes to 25fps till the spin's over, and it all moves together. */
+    static u16 slow;
+    if (!spinning) slow = 0;
+    else {
+        u16 *t = part_ticks[0], most = t[0] + t[1] > t[2] ? t[0] + t[1] : t[2];
+        if (spent + most > SPIN_BUDGET && spinning > 8) slow = 1;
+        parts[0] = slow ? 7 : half[0] ? 4 : 3;
+        half[0] = parts[0] == 3 ? 2 : 0;
+        if (parts[0] & 4) { done = 1; if (!slow) shades = 1; }
+        if (slow) shades = 1;
+        if (rival_now && !has_car && slow) { parts[1] = 7; done |= 2; shades |= 2; half[1] = 0; }
+        goto drawn;
+    }
+    u16 ours = stale(0), its = stale(1);                         /* finish what's started, unless we're turning quickly; then the one that looks most out of date */
+    u16 c = half[0] ? 0 : half[1] && ours < 100 ? 1 : its > ours;
+    for (u16 tries = 0; tries < 2; tries++, c ^= 1) {
+        if (!(draw_these >> c & 1)) continue;
         while (!(done >> c & 1)) {
             u16 cost = part_ticks[c][half[c]];
             if (any && spent + cost > BUDGET) goto shadows;
-            if (!any && !skipped && spent + cost > FULL_UP) { skipped = 1; goto shadows; }
-            skipped = 0;
-            if (half[c] && tilted && done) goto shadows;         /* the main CPU has time to copy only one */
+            if (half[c] == 2 && tilted && done) goto shadows;         /* the main CPU has time to copy only one */
             any = 1; spent += cost; parts[c] |= 1 << half[c];
-            if (half[c]) done |= 1 << c;
-            half[c] ^= 1;
+            if (!half[c]) waited[c] = 0;
+            if (++half[c] == 3) { done |= 1 << c; half[c] = 0; }
         }
-        turn ^= 1;
     }
 shadows:
     for (u16 c = 0; c < 2; c++) if (draw_these >> c & 1) {
-        if (spent + SHADE_TICKS <= BUDGET || late[c] > 2) { shades |= 1 << c; spent += SHADE_TICKS; late[c] = 0; }
+        if ((spent + SHADE_TICKS <= BUDGET && (late[c] || done >> c & 1)) || late[c] > 2) { shades |= 1 << c; spent += SHADE_TICKS; late[c] = 0; }
         else late[c]++;
     }
+drawn:
     /* a new rival stays hidden until its own picture is ready, or the last one's would flash up in its place */
     has_car |= done & 2; has_shade |= shades & 2;
     if (rival_now) inf.car[1].show = !has_car ? 0 : has_shade ? 1 : 2;
@@ -944,7 +962,7 @@ int main(void) {
             if (!split_on) { if (racing) show_rival(); else inf.car[1].show = 0; }
         }
         if (!split_on && !show) afford(f);
-        else { shades = done = draw_these; for (u16 i = 0; i < 2; i++) parts[i] = draw_these >> i & 1 ? 3 : 0; }
+        else { shades = done = draw_these; for (u16 i = 0; i < 2; i++) parts[i] = draw_these >> i & 1 ? 7 : 0; }
         f->ticks_sim = lapse();
         if (!show) road();
         f->ticks_road = lapse() - ticks_cars;

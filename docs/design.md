@@ -138,7 +138,7 @@ asked (how-it-works.md, "The canopy"), and trunks and branches showing between t
 frames on autopilot alone or with rivals, 63 when thrown about (MIX: 143). No tilt on the same course.
 **31 December: PINES and solid trees.** PINES is the same system with a side-on pine (a stand-in, drawn by Claude) on snow: a new tree is only a picture and a line
 of settings. The trees are now solid, and a hard hit knocks the car into a flat spin (Sean's idea; how-it-works.md, "Hitting the trees"). Emulator, with rivals:
-PINES 16.7ms average and 19.3 worst of sub CPU, no dropped frames on autopilot, about 50-100 in 1,000 when thrown from side to side.
+PINES 17.2ms average and 19.3 worst of sub CPU, no dropped frames on autopilot. A spin there runs at 25fps on purpose; FOREST's spins stay at 50.
 
 **Buildings: not this way** (Sean, 31 December). The carpet won't work for them. Instead, later: flat panels, and boxes showing three sides, drawn by the graphics chip like the
 cars' panels, as an occasional trackside feature. Build a test and measure it: it competes with the two cars for sub CPU time, video memory (a car is 64 tiles;
