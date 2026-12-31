@@ -40,7 +40,10 @@ typedef struct {
     u16 record;               /* finished, with the best time yet */
     u16 tun, tunval;          /* the setting being changed */
     u16 ticks_sim, ticks_road, ticks_tilt, ticks_cars;   /* sub CPU stopwatch, 30.72us each */
-    u16 ticks_chip, ticks_wait, jobs, pad[1];        /* chip: first job to last; wait: time we stood waiting for it */
+    u16 ticks_chip, ticks_wait, jobs, big;        /* chip: first job to last; wait: time we stood waiting for it.
+                                 big: what to show in big letters: 1-3 the countdown, BIG_GO, BIG_PLACE + 1-8, 0 nothing */
+#define BIG_GO 4
+#define BIG_PLACE 4
 } Info;                       /* a whole number of longs: change pad to suit */
 _Static_assert(sizeof(Info) % 4 == 0, "pad Info to a whole number of longs");
 

@@ -26,7 +26,7 @@ static u16 my_place;           /* 1-8 */
 
 static __attribute__((noinline)) void line_up(void) {
     static const s16 homes[4] = { 180, -180, 60, -240 };
-    seen = 0; seen_at = 0; my_place = RIVALS + 1;
+    seen = rivals; seen_at = 6L << 9; my_place = RIVALS + 1;
     pictured = 0; half[0] = half[1] = 0;                         /* no pictures left over from the last race */
     for (u16 i = 0; i < RIVALS; i++) {
         Rival *r = &rivals[i];
@@ -40,7 +40,7 @@ static __attribute__((noinline)) void line_up(void) {
 
 /* how far round the race, 1/128 m */
 static s32 far_round(u16 laps, u16 s, s16 on) { return ((s32)(mulu(laps, co->n) + s) << 9) + on; }
-static s32 my_way(void) { return far_round(lap - 1 + finished, seg, along); }
+static s32 my_way(void) { return far_round(rounds, seg, along); }
 static s32 its_way(const Rival *r) { return far_round(r->lap, r->seg, r->on >> 5); }
 
 static inline s16 positive(s16 a) { return a < 0 ? -a : a; }

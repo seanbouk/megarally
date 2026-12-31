@@ -214,6 +214,12 @@ should need three different techniques for the first three cars.
 - Built 29 December: at the default PACE the leader's race takes 86s (FLAT RING, BANKS), 96s (CRESTS), 125s
   (ROADSIDE) and 135s (MIX). The autopilot comes 4th to 6th.
 
+## The first finished stage (agreed 31 December)
+In order: 1. start line, countdown and finish (built 31 December); 2. a banner over the line, the first test of trackside panels, dropped if it costs too much; 3. a proper course;
+4. final art; 5. sound, with CD music and each stage loaded up front. All the test maps will be replaced (Sean), so don't tune them.
+Other stages' effects, one each, not built: fog painted into the road's narrow (far) rows; falling snow or dust on plane A, in place of a canopy; night, the same;
+sunset colours with long shadows on the road; a wet road or fjord with the car upside down below it.
+
 ## Screen layout and timers
 - Race time and lap time are always on screen (Sean's call: racing games are sports games, and
   sports need stats). So courses are circuits with laps. Whether there's also a countdown clock

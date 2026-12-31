@@ -20,6 +20,7 @@ put('backdrop', 1110, 20, 2, 'the timers and road cover most of it')
 put('car-colours', 20, 1130, 30, 'a row per car')
 put('dirt', 420, 1130, 6, 'dirt, grass, snow; oldest on the right')
 put('medals', 850, 1130, 8)
+put('big-letters', 1650, 1130, 2)
 put('car-wheel', 1400, 1130, 8)
 for r, c in enumerate(sorted(c for c in os.listdir('art/cars') if os.path.isdir('art/cars/' + c))):
     x = 20

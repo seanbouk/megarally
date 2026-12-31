@@ -33,6 +33,17 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - Tilt: each 16-pixel column shows the line above or below, by an amount that grows from the middle.
 - The backdrop is plane A. The timers and the grid are on the window plane.
 
+## Start and finish
+- **The line** is two pieces of the course (1 and 2; the race starts at piece 0) that use the road's second look, whose picture is swapped for the first look with a chequered
+  road (`line_px` in `gen_game.py`, `load_road`). The light and dark pieces are each other's opposite, so it's two rows of squares, 4m long. Only for courses that never use
+  the second look, on the first road picture: FLAT RING, CRESTS, BANKS, FOREST, PINES. It takes over road colours 11 and 12 there (white and black).
+- Laps count at `LINE`, not at the seam where the course's pieces start again. `rounds` counts seams, for places.
+- **Countdown:** `waiting`, 45 steps a number. The clocks and rivals start at GO. Steering works, the pedals don't. Touching X, Y or Z skips it (the test scripts do).
+- **Finish:** the car drives itself on, slows over about 3 seconds, stops, and its picture turns round (`bow`). START goes back to the grid.
+- **Big letters** (`big_letters` in `main.c`, `art/big-letters.png`): three at most, 16x32 sprites, in the grid's medals' tiles and the last 8 tiles there are, so FOREST has
+  5 tiles left. Colours 14 and 15 of our car's palette: white, or gold, silver or bronze. The line's pictures and the letters are in Word RAM just before 0x10000
+  (`EXTRA_AT`), after the panels' maps: about 4KB is left there.
+
 ## The canopy (FOREST and PINES)
 - **A carpet of treetops, with the skew reversed in the art.** Every piece of the course (4m) has a row of overlapping crowns across it, with a gap for the
   road. Its top is where ROOF is above the ground there, and it goes down the screen to the top of the row in front. Far off, `road.s` skips

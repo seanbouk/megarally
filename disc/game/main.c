@@ -92,13 +92,20 @@ static void clear_window(void) {
 
 static u16 road_now, roof_now;       /* which road picture is loaded; which canopy plane A has on it, 0 for none */
 /* The road normally has priority, and the cars too. On a course with a canopy the canopy has it instead, so it's in front of the cars */
-static void load_road(u16 picture, u16 roof) {
+static void load_road(u16 picture, u16 roof, u16 line) {
     static const u8 tiles[2] = { 1, 5 }, map[2] = { 2, 6 }, dirt[2] = { 9, 12 };
-    road_now = picture; roof_now = roof;
+    road_now = picture | line << 8; roof_now = roof;
     put(VRAM((u32)ROAD_BASE * 32), tiles[picture]);
     u32 len; const u16 *p = (const u16 *)blob(map[picture], &len);
     VCTRL32 = VRAM((u32)V_B);
     for (len >>= 1; len; len--) VDATA = roof ? *p++ & 0x7FFF : *p++;
+    if (line) {                      /* it only uses the first of the road's two looks: the other one is the start line */
+        p = (const u16 *)(WORDRAM + EXTRA_AT);
+        VCTRL32 = VRAM((u32)V_B + 32 * 128);
+        for (u16 i = 0; i < 32 * 64; i++) VDATA = roof ? *p++ & 0x7FFF : *p++;
+        VCTRL32 = VRAM((u32)LINE_TILE * 32);
+        for (u16 i = 0; i < LINE_TILES * 16; i++) VDATA = *p++;
+    }
     if (roof) {
         /* the plane: its lower half at rows 0-191, the backdrop round its horizon at 192-319, then its upper half.
            We have the right half of it; the left is the same, flipped */
@@ -127,7 +134,7 @@ static void setup(void) {
     VCTRL32 = VSRAM(0);
     for (u16 i = 0; i < 40; i++) VDATA = 0;
     put(VRAM(0L), 0);
-    load_road(0, 0);
+    load_road(0, 0, 0);
     put(VRAM((u32)BACK_BASE * 32), 3);
     put(CRAM(96), 8);
     put(VRAM((u32)MEDAL_TILE * 32), 10);
@@ -237,6 +244,7 @@ static void grid(void) {
 
 static u16 menu(void) {             /* 1: tests wanted */
     page();
+    put(VRAM((u32)MEDAL_TILE * 32), 10);            /* the race puts big letters there */
     get_bests();
     VCTRL32 = CRAM(96 + 4); for (u16 i = 0; i < 12; i++) VDATA = medal_pal[i];       /* race() puts the cars' colours back */
     VCTRL32 = CRAM(64 + 2); VDATA = 0;
@@ -307,11 +315,35 @@ static void hud_show(const Info *f) {
     at(0, 3); str("D-PAD A B TURN   C 1-2 CARS   DROP"); num(drops, 4, ' ');
 }
 
+/* Big letters: 16x32 each, up to three. Tiles: the medals' (only the grid needs those), then the last 8 there are. Ours is the
+   palette with colours to spare: 14 is the letters', 15 their lower half's. Their edge is 1 */
+static u16 big_now, big_tile[3], big_x;
+static void big_letters(u16 what) {
+    static const u8 text[][4] = { "", "1", "2", "3", "GO", "1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH" };
+    static const u16 colours[4][2] = { { 0xEEE, 0xAAA }, { 0x4CE, 0x08C }, { 0xEEE, 0xCAA }, { 0x48C, 0x24A } };       /* white, gold, silver, bronze */
+    big_now = what;
+    u16 n = 0, place = what > BIG_PLACE ? what - BIG_PLACE : 0;
+    for (; n < 3 && text[what][n]; n++) {
+        u16 k = 0; while (BIG_LETTERS[k] != text[what][n]) k++;
+        big_tile[n] = n == 2 ? 1336 : MEDAL_TILE + n * 8;
+        VCTRL32 = VRAM((u32)big_tile[n] * 32);
+        const u32 *p = (const u32 *)(WORDRAM + BIG_AT) + k * 64;
+        for (u16 i = 0; i < 64; i++) VDATA32 = *p++;
+    }
+    big_x = 160 - n * 9 + 1;
+    for (; n < 3; n++) big_tile[n] = 0;
+    if (place > 3) place = 0;
+    VCTRL32 = CRAM(64 + 28); VDATA = colours[place][0]; VDATA = colours[place][1];
+}
+
 /* the sprite table: the mask first (it must win), then 16 strips of 8 pixels a car */
 static void sprites(const Info *f) {
     u16 *s = spr, n = 1, front = f->mode == M_ROOF ? 0 : 0x8000;       /* under the canopy, or in front of everything */
     if (f->mode == M_TILT) for (u16 i = 0; i < 6; i++) {        /* column scrolling garbles the left 16 pixels: hide them */
         *s++ = 128 + VIEW_TOP + i * 32; *s++ = 7 << 8 | n++; *s++ = 0xE000 | MASK_TILE; *s++ = 128;
+    }
+    if (f->big) for (u16 i = 0; i < 3; i++) if (big_tile[i]) {   /* the countdown, or where we finished */
+        *s++ = 128 + 72; *s++ = 7 << 8 | n++; *s++ = 0xC000 | big_tile[i]; *s++ = 128 + big_x + i * 18;
     }
 #define PUFFS_IN(c, from, to) for (u16 i = from; i < to; i++) { \
         *s++ = f->puff[c][i].y + 128; *s++ = 5 << 8 | n++; *s++ = front + PUFF_TILE + f->puff[c][i].tile; *s++ = f->puff[c][i].x + 128; }
@@ -349,7 +381,8 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
     VCTRL = 0x8134; VCTRL = 0x9204;                 /* window: top 4 rows only */
     clear_window();
     u16 roof = kind ? 0 : course_roof[sel_course];
-    if (course_picture[sel_course] != road_now || roof != roof_now) load_road(course_picture[sel_course], roof);
+    u16 line = course_line[sel_course];
+    if ((course_picture[sel_course] | line << 8) != road_now || roof != roof_now) load_road(course_picture[sel_course], roof, line);
     VCTRL32 = CRAM(0); for (u16 i = 0; i < 32; i++) VDATA = course_pals[sel_course][i];
     u16 rival = sel_car == NCARS - 1 ? 0 : sel_car + 1, other = rival == NCARS - 1 ? 0 : rival + 1;
     look = 0;
@@ -360,7 +393,7 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
         VCTRL = 0x8238;                             /* ...and both planes show the road map: A left, B right */
         for (u16 y = 4; y < 28; y++) { at(20, y); for (u16 x = 0; x < 20; x++) VDATA = CLEAR_TILE; }
     }
-    mode = 0; drops = 0; pad_hit = 0; busy = 0;
+    mode = 0; drops = 0; pad_hit = 0; busy = 0; big_now = 0;
     last_v = vblanks;
     COMCMD[0] = CMD_START | kind | sel_course << 4 | sel_car; COMCMD[1] = COMCMD[2] = 0; COMCMD[3] = 1; COMCMD[4]++;
     give_wordram();
@@ -388,6 +421,7 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
                 if (info.car[c].fresh & 1) picture(WORDRAM + CARBUF + c * 2048, (CAR_TILE + c * 64) * 32, 1024);
                 if (info.car[c].fresh & 2) picture(WORDRAM + SHADEBUF + c * 1024, (SHADE_TILE + c * 32) * 32, 512);
             }
+            if (info.big != big_now) big_letters(info.big);
             give_wordram();                         /* hand Word RAM back */
             first = 0;
             if (mode < M_SPLIT) {

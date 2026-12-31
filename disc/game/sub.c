@@ -55,6 +55,12 @@ static ME u16 spinning;                /* steps left of a flat spin */
 static ME s32 to_turn;                 /* how much further it goes round, right positive */
 static ME s16 boost;             /* how far the turbo has come up, of 256 */
 static ME u16 lap, race, laptime, last, best, finished;
+static ME u16 rounds, crossing;       /* times round the course, from its first piece; about to cross the line */
+static ME u16 after;                   /* steps since it finished */
+static ME u16 bow;                     /* it has stopped after the finish, and turns round for us to see */
+static u16 waiting;                    /* steps till GO: nobody moves */
+#define LINE 1                         /* the piece of the course the line is at the start of. The race starts one piece before it */
+#define COUNT 45                       /* steps for each number */
 #ifdef OPEN_FIELD
 static u16 open_field;
 #else
@@ -147,7 +153,7 @@ static __attribute__((noinline)) void start(u16 cmd) {
     vx = vz = 0; heading = yaw = s->head; turning = steer = lat = speed = along = tip = 0; spin = 0;
     cam_y = ground = seg_y(s); slope = 0; bank_now = 0;
     high = floor_y = floor_was = (s32)ground << 9; climb = 0; nose = dive = dive_v = hang = hang_v = 0; flying = rolling = rolled = spinning = 0;
-    lap = 1; race = laptime = last = best = finished = 0;
+    lap = 1; race = laptime = last = best = finished = rounds = crossing = after = bow = 0;
 }
 
 #define VIEW_LIMIT 6372        /* 35 degrees */
@@ -348,11 +354,13 @@ static __attribute__((noinline)) void step(u16 pad) {
     const Seg *s = &co->seg[seg];
     const Surface *g = looks[s->side];
     u16 is = g->is; road_is = is;
+    if (waiting) pad &= P_LEFT | P_RIGHT;
     s16 want = 0, go = pad & P_B, stop = pad & P_A, hand = pad & P_C;
 
-    if (val[T_AUTO] || robot) {        /* autopilot: aim at the centreline a few pieces ahead */
+    u16 mine = !waiting && !finished && !val[T_AUTO] && !robot;
+    if (!mine) {                       /* autopilot: aim at the centreline a few pieces ahead */
         u16 a = seg + 4; if (a >= co->n) a -= co->n;
-        s16 err = (s16)(co->seg[a].head - heading) - (s16)muls(lat, 6);
+        s16 err = (s16)(co->seg[a].head - heading) - (s16)muls(finished ? lat - 200 : lat, 6);
         want = err > 1500 ? 256 : err < -1500 ? -256 : divs(err, 6);
         a += 6; if (a >= co->n) a -= co->n;
         s16 bend = co->seg[a].head - s->head; if (bend < 0) bend = -bend;
@@ -362,8 +370,17 @@ static __attribute__((noinline)) void step(u16 pad) {
 #ifdef DARING
         lim = lim * DARING / 100;
 #endif
-        go = speed < lim; stop = speed > lim + 300;
-    } else {
+        if (finished) {                /* it drives itself on, slows down, pulls over and stops */
+            if (after < 1000) after++;
+            s16 slow = 2400 - muls(after, 14);
+            if (slow < lim) lim = slow;
+            if (lim < 300) { lim = -1; if (!speed) bow += 200; }
+        }
+        go = speed < lim; stop = lim > 0 && speed > lim + 300;
+        if (waiting) go = stop = 0;
+    }
+    if (mine || waiting) {
+        want = 0;
         if (pad & P_LEFT) want = -256;
         if (pad & P_RIGHT) want = 256;
     }
@@ -481,7 +498,11 @@ static __attribute__((noinline)) void step(u16 pad) {
         if (along >= SEGLEN) {
             if (++seg == co->n) {
                 seg = 0;
-                if (lap_started && !finished) {
+                if (lap_started) { rounds++; crossing = 1; }
+            }
+            if (seg == LINE && crossing) {
+                crossing = 0;
+                if (!finished) {
                     last = laptime; laptime = 0;
                     if (!best || last < best) best = last;
                     if (lap == LAPS) finished = 1; else lap++;
@@ -533,7 +554,7 @@ static __attribute__((noinline)) void step(u16 pad) {
     springs(push);
     throw_dirt(churn, off);
     cam_y += ((s16)(high >> 9) - cam_y) >> 2;                    /* with the car, so it's the road that drops away in a jump */
-    if (!finished) { race++; laptime++; }
+    if (!finished && !waiting) { race++; laptime++; }
 }
 
 /* scroll for every line of the view, worked out a little past the bottom for the tilt */
@@ -804,7 +825,7 @@ static s16 lean(void) { return tilt_set() ? muls(muls(bank_now >> 4, tilt_set())
 static void my_car(u16 b, s16 x) {
     Pose *p = &pose[b];
     s16 cam = val[T_CAM];
-    p->yaw = heading - yaw; p->cam = atantab[cam << 3];          /* height over 16m */
+    p->yaw = heading - yaw + bow; p->cam = atantab[cam << 3];          /* height over 16m */
     p->pitch = muls(nose, 20) - muls(slope, 8);               /* against the camera's own slope */
     s16 up = 0;
     p->roll = lean();
@@ -876,7 +897,7 @@ static void turntable(u16 pad, u16 hit) {
 }
 
 extern u16 __player[], __player_end[];
-static u16 other[64];
+static u16 other[80];
 static void swap(void) {
     u16 *b = other;
     for (u16 *a = __player; a < __player_end; a++, b++) { u16 t = *a; *a = *b; *b = t; }
@@ -920,19 +941,19 @@ int main(void) {
             driving = cmd & 0xFF; kept = helped = 0; inf.record = 0;
             split_on = (cmd & CMD_SPLIT) != 0; show = (cmd & CMD_SHOW) != 0;
             who = 0; n = 1;
-            start(cmd); lap_started = 0; robot = 0; line_up(); inf.place = 0; inf.car[0].tall = inf.car[1].tall = 8; inf.car[0].over = inf.car[1].over = 0;
+            start(cmd); lap_started = 0; robot = 0; line_up(); waiting = 3 * COUNT + 25; f->big = 0; inf.place = 0; inf.car[0].tall = inf.car[1].tall = 8; inf.car[0].over = inf.car[1].over = 0;
             inf.car[0].show = inf.car[1].show = 0;
             inf.puffs[0] = inf.puffs[1] = inf.near[0] = inf.near[1] = 0;
             if (split_on) {
                 swap(); start(cmd); lap_started = 0; robot = 1;
                 car = next_car(car); this_car();
-                seg = 3; px = co->seg[3].x << 5; pz = co->seg[3].z << 5;
                 swap();
             }
         }
         draw_these = drawn = 0;
         if (show) turntable(pad, hit | (cmd & CMD_START));
         else if (hit & (P_X | P_Y | P_Z)) {                      /* settings */
+            waiting = 0;                                         /* no countdown for testing */
             if (hit & P_X) tun = pad & P_UP ? tun ? tun - 1 : T_COUNT - 1 : tun + 1 == T_COUNT ? 0 : tun + 1;
             u16 *v = tuning(tun);
             if (hit & P_Z && *v < valmax[tun]) (*v)++;
@@ -943,11 +964,15 @@ int main(void) {
         }
         if (n > 4) n = 4;
         u16 racing = !split_on && !show && val[T_CARS] == 2;
-        for (u16 i = n; i && !show; i--) { step(who ? 0 : pad); if (racing) drive_rivals(); }
+        static u16 going;
+        if (waiting) { going = 50; waiting = waiting > n ? waiting - n : 0; }
+        else if (going) going = going > n ? going - n : 0;
+        for (u16 i = n; i && !show; i--) { step(who ? 0 : pad); if (racing && !waiting) drive_rivals(); }
         if (!who) stats(f);
         if (!racing) f->place = 0; else if (!f->finished || !f->place) f->place = my_place;
         helped |= val[T_AUTO];
         if (f->finished && !kept && !split_on && !show) { kept = 1; if (!helped) f->record = keep_result(race, best, f->place); }
+        f->big = show ? 0 : waiting ? waiting <= 3 * COUNT ? divu(waiting + COUNT - 1, COUNT) : 0 : going ? BIG_GO : f->finished && f->place && !split_on ? BIG_PLACE + f->place : 0;
         f->tun = tun;
         f->tunval = *tuning(tun);
         if (split_on) {                                          /* both cars move every frame; the halves are drawn in turn */
