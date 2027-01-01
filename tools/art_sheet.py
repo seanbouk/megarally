@@ -23,6 +23,8 @@ put('medals', 850, 1130, 8)
 put('big-letters', 1650, 1130, 2)
 put('banner', 1650, 1270, 2)
 put('weather', 1900, 1420, 2)
+put('trackside', 1900, 1270, 2)
+put('tyres', 2450, 1270, 2)
 put('car-wheel', 1400, 1130, 8)
 for r, c in enumerate(sorted(c for c in os.listdir('art/cars') if os.path.isdir('art/cars/' + c))):
     x = 20

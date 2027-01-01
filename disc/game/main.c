@@ -4,6 +4,7 @@
 #include "shared.h"
 #include "art.h"
 #include "courses_main.h"
+#include "trackside.h"
 
 #define WORDRAM ((u8 *)0x200000)
 #define ART     (WORDRAM + 0x10000)
@@ -94,7 +95,7 @@ static void clear_window(void) {
    They reach each step of the fog on different lines, which breaks up the joins. New tiles, after the banner's */
 static void dither(u16 picture, u16 map, u16 tiles) {
     static const u8 swap[2][16] = DITHER;
-    static u16 made[ROAD_TILES];
+    u16 *made = (u16 *)vst_table;                                /* borrowed: nothing's being shown. 3.5KB */
     u32 len; const u16 *m = (const u16 *)blob(map, &len); const u8 *t = blob(tiles, &len);
     u16 next = DITHER_TILE;
     for (u16 i = 0; i < ROAD_TILES; i++) made[i] = 0;
@@ -326,7 +327,7 @@ static void banner_setup(u16 roof) {
 }
 
 static void hud(const Info *f) {
-    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "LAG ", "GAS ", "LIFT", "TARM", "SNOW", "PULL", "PACE", "MASS", "KNOK", "ROOF", "GAP ", "SPIN", "FALL", "FOG ", "RUSH", "CARS", "AUTO" };
+    static const char *const names[T_COUNT] = { "TURN", "BODY", "GRIP", "KEEP", "PUSH", "GRAV", "NOSE", "WIDE", "CAM ", "HILL", "TILT", "SIDE", "ROLL", "LAG ", "GAS ", "LIFT", "TARM", "SNOW", "PULL", "PACE", "MASS", "KNOK", "ROOF", "GAP ", "SPIN", "FALL", "FOG ", "RUSH", "BITS", "CARS", "AUTO" };
     /* tilted views are short of time: a quarter each frame in turn */
     static u16 turn;
     turn++;
@@ -387,6 +388,30 @@ static void big_letters(u16 what) {
 
 #include "flakes.h"
 
+/* beside the road: the stacks of tyres from one number to another, and the box or board */
+#define PROP_TILE (ROOF_TILE + 129)   /* two sets of PROP_TILES after the banner's, then the tyres */
+static Bits bits;
+static u16 by_road;
+static u16 *tyre_sprites(u16 *s, u16 *n, u16 from, u16 to) {
+    for (; from < to; from++) {
+        u16 k = bits.tyre[from].size;
+        *s++ = bits.tyre[from].y - tyre_high[k] + 128; *s++ = tyre_size[k] << 8 | (*n)++; *s++ = 0xA000 + PROP_TILE + 2 * PROP_TILES + tyre_at[k]; *s++ = bits.tyre[from].x - tyre_wide[k] + 128;
+    }
+    return s;
+}
+static u16 *prop_sprites(u16 *s, u16 *n) {
+    u16 t = 0xA000 + PROP_TILE + (bits.set ? PROP_TILES : 0), y = bits.y + 128;
+    for (s16 rows = bits.rows; rows > 0; rows -= 4, y += 32) {
+        u16 tall = rows > 4 ? 4 : rows, x = bits.x + 128;
+        for (s16 cols = bits.cols; cols > 0; cols -= 4, x += 32) {
+            u16 wide = cols > 4 ? 4 : cols;
+            *s++ = y; *s++ = (wide - 1) << 10 | (tall - 1) << 8 | (*n)++; *s++ = t; *s++ = x;
+            t += wide * tall;
+        }
+    }
+    return s;
+}
+
 /* the sprite table: the mask first (it must win), then 16 strips of 8 pixels a car */
 static void sprites(const Info *f) {
     u16 *s = spr, n = 1, front = f->mode == M_ROOF ? 0 : 0x8000;       /* under the canopy, or in front of everything */
@@ -415,6 +440,10 @@ static void sprites(const Info *f) {
         *s++ = f->puff[c][i].y + 128; *s++ = 5 << 8 | n++; *s++ = front + PUFF_TILE + f->puff[c][i].tile; *s++ = f->puff[c][i].x + 128; }
     if (f->mode != M_SPLIT) PUFFS_IN(0, 0, f->near[0])
     for (u16 j = 0; j < 2; j++) {                                /* ours first, so it covers the rival, unless that's nearer */
+        if (by_road) {
+            s = tyre_sprites(s, &n, j ? bits.cut[0] : 0, bits.cut[j]);
+            if (bits.cols && bits.rank == j) s = prop_sprites(s, &n);
+        }
         u16 c = j ^ f->car[1].over, tall = f->car[c].tall;
         if (!f->car[c].show) continue;
         u16 y = f->car[c].y + 128, x = f->car[c].x + 128, t = front + (c ? 0x6000 : 0x4000) + CAR_TILE + c * 64;
@@ -423,6 +452,10 @@ static void sprites(const Info *f) {
             if (tall < 5) continue;
             *s++ = y + 32; *s++ = (tall - 5) << 8 | n++; *s++ = t + 4; *s++ = x;
         }
+    }
+    if (by_road) {
+        s = tyre_sprites(s, &n, bits.cut[1], bits.tyres);
+        if (bits.cols && bits.rank > 1) s = prop_sprites(s, &n);
     }
     for (u16 c = 0; c < 2; c++) if (f->car[c].show == 1 && f->car[c].tall == 8) for (u16 i = 0; i < 2; i++) {        /* the shadows, behind both */
         *s++ = f->car[c].shade_y + 128; *s++ = 15 << 8 | n++; *s++ = front + 0x6000 + SHADE_TILE + c * 32 + i * 16; *s++ = f->car[c].x + 128 + i * 32;
@@ -478,6 +511,12 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
     VCTRL32 = CRAM(96 + 4); for (u16 i = 2; i < 14; i++) VDATA = car_pals[rival][i];     /* shares the timers' palette */
     VCTRL32 = CRAM(64 + 28); VDATA = 0xEEE; VDATA = 0xAAA;         /* the banner and big letters */
     if (!kind) banner_setup(roof);
+    by_road = !kind && course_props[sel_course];
+    if (by_road) {
+        VCTRL32 = CRAM(32 + 20); for (u16 i = 0; i < 6; i++) VDATA = prop_pal[i];
+        put(VRAM((u32)(PROP_TILE + 2 * PROP_TILES) * 32), 14);
+        bits.cols = bits.tyres = 0;
+    }
     if (kind == CMD_SPLIT) {
         VCTRL = 0x918A;                             /* the window also covers the right half, below the timers... */
         VCTRL = 0x8238;                             /* ...and both planes show the road map: A left, B right */
@@ -519,6 +558,10 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
                 if (info.car[c].fresh & 2) picture(WORDRAM + SHADEBUF + c * 1024, (SHADE_TILE + c * 32) * 32, 512);
             }
             if (info.banner.fresh) picture(WORDRAM + 0x7000, banner_tile * 32, info.banner.cols * 48);
+            if (by_road) {
+                copy_longs(&bits, &w->b, sizeof bits / 4);
+                if (bits.copy) picture(WORDRAM + PROPBUF + bits.from * 32, (PROP_TILE + (bits.to ? PROP_TILES : 0) + bits.from) * 32, bits.copy * 16);
+            }
             if (info.big != big_now) big_letters(info.big);
             give_wordram();                         /* hand Word RAM back */
             first = 0;

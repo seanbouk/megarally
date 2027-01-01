@@ -222,6 +222,25 @@ for CAR, pal in zip(CARS, PALS):
     o.append('  %d, { %d, %d }, %d,' % (u(W + .02), u(CAR.rear), u(CAR.front), u(L - .05)))
     o.append('  %d, %d, %d, { %d, %d } },' % (cm(L), cm(W), cm(W - .08), cm(CAR.rear), cm(CAR.front)))
 o.append('};')
+# ---- boxes and boards beside the road: tools/trackside.py
+import trackside as ts
+cells = swap('trackside', ts.sheet(), [0] * 10 + ts.PAL, new_colours=False, slots=range(10, 16))[0]
+
+
+def face(pic, wide, high):             # its map; its size in texels; texels a metre across and down, 1/1024
+    if not pic:
+        return '{0,0,0,0,0}'
+    ks, w, h = pic
+    img = [[cells[y][ks[x // 32] * 32 + x % 32] for x in range(w)] for y in range(h)]
+    return '{0x%x,%d,%d,%d,%d}' % (add(img), w, h, round(w / wide * 1024), round(h / high * 1024))
+
+
+n_sheet = len(sheet)
+o.append('static const Kind kinds[] = {')
+for name, (l, w, tall, end, along, top) in ts.KINDS.items():
+    o.append('  { %d, %d, %d, %s, %s, %s },  /* %s */' % (cm(l), cm(w), cm(tall), face(end, 2 * w, tall), face(along, 2 * l, tall) if l else face(None, 0, 0), face(top, 2 * l + .12, 2 * w + .12), name))
+o.append('};')
+del sheet[n_sheet:]                    # they have their own picture: art/trackside.png
 open(OUT + '/panels.h', 'w').write('\n'.join(o) + '\n')
 s, m = b''.join(stamps), b''.join(maps)
 assert len(s) <= 0x20000, "the cars' pictures are too big: %d of 131072 bytes" % len(s)

@@ -260,6 +260,54 @@ trace_lines:
         movem.l (%sp)+,%d2-%d5
         rts
 
+| Boxes (props.h). void trace_wall(void *t, s32 *p, u16 n): u, v, steps along; then how v and its step change each line
+        .globl  trace_wall, trace_top
+trace_wall:
+        move.l  4(%sp),%a0
+        move.l  8(%sp),%a1
+        move.w  14(%sp),%d1
+        movem.l %d2-%d5,-(%sp)
+        movem.l (%a1),%d0/%d2-%d5
+        move.l  20(%a1),%a1             | d0 u, d2 v, d3 du, d4 dv, d5 v's change, a1 dv's
+        subq.w  #1,%d1
+1:      move.l  %d0,(%a0)+
+        move.l  %d2,-2(%a0)
+        move.l  %d3,(%a0)+
+        move.l  %d4,-2(%a0)
+        add.l   %d5,%d2
+        add.l   %a1,%d4
+        dbra    %d1,1b
+        movem.l (%sp)+,%d2-%d5
+        rts
+| void trace_top(void *t, s32 *p, u16 n): u, v, du, dv; how each changes a line; how that does
+trace_top:
+        movem.l %d2-%d7/%a2-%a5,-(%sp)
+        move.l  44(%sp),%a0
+        move.l  48(%sp),%a5
+        moveq   #0,%d0
+        move.w  54(%sp),%d0
+        lsl.l   #3,%d0
+        add.l   %a0,%d0
+        move.l  %d0,-(%sp)
+        movem.l (%a5),%d0-%d7/%a1-%a4
+        move.l  (%sp)+,%a5
+1:      move.l  %d0,(%a0)+
+        move.l  %d1,-2(%a0)
+        move.l  %d2,(%a0)+
+        move.l  %d3,-2(%a0)
+        add.l   %d4,%d0
+        add.l   %d5,%d1
+        add.l   %d6,%d2
+        add.l   %d7,%d3
+        add.l   %a1,%d4
+        add.l   %a2,%d5
+        add.l   %a3,%d6
+        add.l   %a4,%d7
+        cmpa.l  %a5,%a0
+        bne.s   1b
+        movem.l (%sp)+,%d2-%d7/%a2-%a5
+        rts
+
 | two players: void half_lines(s16 *vs, s16 *hs, const s16 *lvs, const s16 *lhs, s16 add): one plane's
 | values for 176 lines, leaving the other plane's alone
         .globl  half_lines

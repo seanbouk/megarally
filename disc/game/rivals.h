@@ -23,6 +23,7 @@ typedef struct {
 static Rival rivals[RIVALS];
 static s32 seen_at;            /* the one we can see: how far ahead, 1/128 m */
 static Rival *seen;
+static s16 rival_z;            /* how far it is from the camera, 1/128 m */
 static u16 my_place;           /* 1-8 */
 
 static __attribute__((noinline)) void line_up(void) {
@@ -183,6 +184,7 @@ static __attribute__((noinline)) void show_rival(void) {
     s16 dz = (s16)(s->z - cam_z) + (muls(t->z - s->z, on) >> 9) - (muls(sn(s->head), side) >> 14);
     s16 h = height[k] + (muls(height[t - co->seg] - height[k], on) >> 9);
     s16 z = (muls(dx, view_s) + muls(dz, view_c)) >> 14, x = (muls(dx, view_c) - muls(dz, view_s)) >> 14;
+    rival_z = z;
     if (z < 920) return;                                         /* 7.2m from the camera: its roof is off the bottom */
     s16 sc = divu((u32)FOCAL * 128 * 256, z);
     s32 across = muls(x, sc) >> 15;

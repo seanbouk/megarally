@@ -12,7 +12,7 @@ typedef unsigned int u32; typedef signed int s32;
 #define LAPS       3
 
 /* settings, changed with X (next; previous with up held), Y (less) and Z (more) */
-enum { T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_NOSE, T_WIDE, T_CAM, T_HILL, T_TILT, T_SIDE, T_ROLL, T_LAG, T_GAS, T_LIFT, T_TARM, T_SNOW, T_PULL, T_PACE, T_MASS, T_KNOK, T_ROOF, T_GAP, T_SPIN, T_FALL, T_FOG, T_RUSH, T_CARS, T_AUTO, T_COUNT };
+enum { T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_NOSE, T_WIDE, T_CAM, T_HILL, T_TILT, T_SIDE, T_ROLL, T_LAG, T_GAS, T_LIFT, T_TARM, T_SNOW, T_PULL, T_PACE, T_MASS, T_KNOK, T_ROOF, T_GAP, T_SPIN, T_FALL, T_FOG, T_RUSH, T_BITS, T_CARS, T_AUTO, T_COUNT };
 
 #define PUFFS      8          /* bits of dirt in the air, for each player */
 #define CARBUF     0x5000     /* the two 64x64 car pictures, from the start of Word RAM */
@@ -55,12 +55,28 @@ typedef struct {
 } Info;                       /* a whole number of longs: change pad to suit */
 _Static_assert(sizeof(Info) % 4 == 0, "pad Info to a whole number of longs");
 
+/* beside the road (props.h). Only sent on a course that has any */
+#define PROPBUF    0x7000     /* where the graphics chip draws it; the banner's, as they're never both there */
+#define PROP_TILES 120        /* the biggest picture. There's room for two in video memory: one showing, one being copied */
+#define MOST_TYRES 16
+typedef struct {
+    s16 x, y;                 /* the box or board: its top left. In bands 4 tiles high, each made of tiles running down its columns */
+    u16 cols, rows, set, rank;        /* cols: 0, nothing to show. rank: how many cars are in front of it */
+    u16 from, copy, to;       /* tiles to copy this frame: the first, how many, which set */
+    u16 tyres, cut[2];        /* stacks, nearest first; how many are in front of the first car, and of the second */
+    u16 took[2];              /* sub CPU stopwatch: working out the box, and the tyres */
+    struct { s16 y; u16 size; s16 x; } tyre[MOST_TYRES];
+} Bits;
+_Static_assert(sizeof(Bits) % 4 == 0, "pad Bits to a whole number of longs");
+
 typedef struct {
     Info i;
     s16 hs[448];              /* line scroll table: backdrop, road, for each of 224 lines */
     s16 vs[VS_N];
     s16 vst[TILT_N * 20];
+    Bits b;
 } Frame;
+_Static_assert(sizeof(Frame) <= 0x1800, "Frame runs into the traces");
 
 /* the best results so far, as saved: see save.h. Change SAVE_VERSION if the courses change enough that old
    times mean nothing, or if this does: saved times start again */

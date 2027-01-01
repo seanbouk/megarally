@@ -61,6 +61,17 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - **Not checked on hardware:** by the instruction timings the colour writes land a little way into the next line, and a real console draws a dot where that happens. Look for specks near the left edge.
 - Art: `art/weather.png`. Backdrop colours 13-15, per course (`SHADES`, or the last three columns of `art/course-colours.png`): a far flake, a flake, the fog.
 
+## Beside the road (FLAT RING and CRESTS)
+What there is and where it stands: `tools/trackside.py`. BITS turns it on and off while driving: 0 nothing, 1 boxes and boards, 2 tyres, 3 both. One player only, and not with a canopy, weather or a tilted road, which use the same
+video memory or colours. Colours: 10-15 of the backdrop's palette.
+- **Boxes and boards** (`props.h`): the graphics chip draws the nearest one, up to three sides. A board is a box with no length. Walls are strips between two upright edges (in two halves if one end's much nearer); the roof goes line by line, as
+  each line of it is all at one distance. Only one at a time, so they're at least 20 pieces apart, and not within 30 pieces before the line: the banner has the same buffer.
+- **Its picture** is at most 120 tiles (96x80 pixels, say), in bands four tiles high so that sprites can be 32 wide. It's copied 60 tiles a frame into one of two sets in video memory and shown when it's all there. Between pictures the last one moves with the road.
+  If it's bigger than that, the side leaving the screen is lost. Further from the road it can be bigger, as it's off the screen sooner: 2.5m high at 8m from the middle, 3.5m at 10.5m, a 5.5m sign at 12m all fit.
+- **Tyres** are sprites at ten ready-made sizes, 15 on a bend. Each 4m row has three, evenly spaced between its ends. The sub CPU says where (`place_tyres`), nearest first, and how many are in front of each car.
+- **Hitting them** (`solid.h`): boxes and boards bounce the car, and a hard hit along one is a flat spin. Tyres are soft. `tools/drive_test.sh` part 9 drives into all of them.
+- **Cost:** in design.md. It comes out of how often the cars are redrawn (`afford`), not the frame rate.
+
 ## The canopy (FOREST and PINES)
 - **A carpet of treetops, with the skew reversed in the art.** Every piece of the course (4m) has a row of overlapping crowns across it, with a gap for the
   road. Its top is where ROOF is above the ground there, and it goes down the screen to the top of the row in front. Far off, `road.s` skips
@@ -180,7 +191,7 @@ work starts at the vblank interrupt (line 224), not at line 208.
 |---|---|
 | Word RAM 0x200000 (sub: 0x080000) | the frame (`Frame` in `shared.h`), under 5KB. Holds the main program while loading |
 | Word RAM +0x1800 / +0x5000 | the chip's line tables / the two car buffers |
-| Word RAM +0x6000 / +0x7000 | the two shadow buffers / the banner's |
+| Word RAM +0x6000 / +0x7000 | the two shadow buffers / the banner's, and a box's beside the road |
 | Word RAM +0x8000 | maps of the cars' panel pictures (15 of 32KB used) |
 | Word RAM +0x10000 | art, needed for loading and after the copying test. |
 | Word RAM +0x20000 | the cars' panel pictures, 94 of 128KB used by nine cars |

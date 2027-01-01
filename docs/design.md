@@ -221,8 +221,19 @@ In order: 1. start line, countdown and finish (built 31 December); 2. a banner o
 MIX 94/84. So about 3 a lap in FOREST, 11 on BANKS, where the view is tilted. One flat panel facing us is affordable; the limit is copying to video memory, not drawing. A box
 beside the road would need its tiles (up to 128) and copying at the same time as two cars.
 **Order changed (Sean, 31 December):** no proper courses yet. Finish the development first, tweak until it's fun, then make courses, cars and final art together. Now: the alternatives to canopies.
-Snow, rain and fog, second go (build 16, 31 December, waiting for a verdict). The first put them on plane A; Sean: fog should be the palette changed line by line, with dither in the maps, the sky all fog colour and rivals fading too, and
-snow a starfield, "neither of these should be like a canopy". Built that way. Emulator, whole autopilot races, dropped frames now / first go: rain 6/10, fog 8/7, snow 1/4. The main CPU is about 75% busy with snow or rain, 53% with fog alone. Next: a cuboid beside the road, measured.
+Snow, rain and fog, second go (build 16; Sean: "looks great", "we can call weather done"). The first put them on plane A; Sean: fog should be the palette changed line by line, with dither in the maps, the sky all fog colour and rivals fading too, and
+snow a starfield, "neither of these should be like a canopy". Built that way. Emulator, whole autopilot races, dropped frames now / first go: rain 6/10, fog 8/7, snow 1/4. The main CPU is about 75% busy with snow or rain, 53% with fog alone.
+
+Boxes, boards and tyres beside the road (build 17, 1 January 2027, waiting for a verdict): on FLAT RING and CRESTS, in several sizes. Emulator, autopilot, several whole races each:
+
+| | Dropped frames, FLAT RING / CRESTS | Sub CPU, to work out where it is | New pictures a second: our car | the rival |
+|---|---|---|---|---|
+| nothing | 1-3 / 4-6 | | 36 / 29 | 19 / 24 |
+| a box or board | 1-2 / 2-3 | 0.7ms, and its drawing | 26 / 22 | 14 / 20 |
+| tyres round a bend | 3-5 / 6-8 | 1.8ms | 24 / 19 | 13 / 15 |
+| both at once | 0-3 / 4-6 | 2.5ms, and its drawing | 16 / 13 | 9 / 10 |
+
+(The pictures are over the stretches where both can be seen. The box itself gets 16-18.) So one or the other on a stretch, not both, above all where there's a rival to pass. Memory for their pictures is used up: more needs loading per course.
 Others offered: rock walls (the canopy's method), night with headlights, long shadows, wet road reflections, dust behind rivals, small roadside signs and people, a helicopter and its shadow.
 
 Other stages' effects, one each, as first planned: fog painted into the road's narrow (far) rows; falling snow or dust on plane A, in place of a canopy; night, the same;
@@ -406,6 +417,6 @@ Everything runs on a disc from the start, launched with `run.bat`.
    rivals to overtake, finishing positions, medals, and saving to the Mega CD's backup RAM.
 4. Printed paper-craft car: a first version is in (spinning wheels, steering front wheels, any
    angle). Left: a proper model and livery for each car.
-5. Top layer: (done) forest and pines, solid. Later: trackside panels and boxes, measured.
+5. Top layer: (done) forest and pines, solid. Trackside panels, boxes and tyres, measured (build 17).
 6. One finished stage with one effect and sound, then more stages and cars.
 7. Later: two-player, and maybe a championship.

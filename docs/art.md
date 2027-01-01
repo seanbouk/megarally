@@ -23,6 +23,8 @@ the next build draws the placeholder again. Changing the drawing code does nothi
 | `course-colours.png` | 30x10 | each course's own palette, a row each in the grid's order: colours 1-15 of its road picture, then 1-15 of the backdrop. A clear pixel keeps the picture's colour. Save it as RGBA | |
 | `dirt.png` | 64x48 | what the wheels throw up: dirt, grass, snow down it; four ages across | the road's |
 | `weather.png` | 320x96 | 32x32 cells, ten across: 10 sizes of snow cluster, then 6 lengths of rain, straight, slanting and slanting more. Drawn from each cell's top left, as small as 8x8 (sizes in `gen_game.py`, `SNOW_WIDE` and `RAIN_HIGH`) | 13-15 of the backdrop's: far flake, flake, fog |
+| `trackside.png` | 256x32 | eight 32x32 pictures: container side, end and roof; hut side and end; the sign (two); the hoarding (top half only). Sides and roofs repeat | black, grey, white, dark red, red, yellow (`PAL` in `tools/trackside.py`) |
+| `tyres.png` | 240x32 | a stack of tyres at ten sizes, 24x32 cells, each standing on the bottom of its cell | the same six |
 | `banner.png` | 192x64 | the board over the start line, 12m wide: START, LAP 2, LAP 3, FINISH, 16 high each | our car's palette: black, white, grey, and its stripes. White and grey turn gold, silver or bronze with the place |
 | `big-letters.png` | 256x32 | the countdown and places: 1-8, then G O S T N D R H, 16x32 each | black edge, two shades of face. The game recolours the shades for gold, silver and bronze |
 | `medals.png` | 64x16 | the grid's gold, silver, bronze and none, 16x16 each; the top 11 rows line up with the text | 12 of its own |

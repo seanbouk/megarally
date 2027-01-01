@@ -17,7 +17,7 @@ hardware.
 - `docs/how-it-works.md`: how the code, memory and frame timing are arranged, and how to test it.
 - `docs/art.md`: the pictures in `art/`, which are the source (Sean edits them), and their limits.
 
-## State (31 December 2026)
+## State (1 January 2027)
 - Step 1 of the plan is built: `run.bat` boots to the arcade grid (9 cars x 10 test courses),
   with a driveable road, hills, tilt, roadside changes, race and lap timers, live settings and
   an autopilot. They hold 50fps in Genesis Plus GX.
@@ -39,9 +39,9 @@ hardware.
   Sean: "feels fine", and is sitting on it). Surfaces (gravel, tarmac, snow) and a palette per course are in and liked.
 - Step 5 (top layer): FOREST and PINES have trees the car drives under (`roof.h`; how-it-works.md, "The canopy"). Sean likes the carpet of
   treetops with trunks and branches ("looks great"). The trees are solid, and a hard hit is a flat spin (Sean: "feels okay"; its direction and framerate were then fixed: "feels fine"). PINES: "fine". Buildings won't work this way;
-  trackside panels and boxes are to be tried and measured later (design.md, "Canopy / top layer").
+  boxes, boards and tyres beside the road do that (`props.h`, `tools/trackside.py`; design.md has the costs).
 - The first finished stage is next (design.md has the agreed order). Its start line, countdown, finish (the car keeps lapping, rivals drop away) and banner are built, and Sean likes the banner (now lower, with START, LAP 2, LAP 3, FINISH).
-- Sean's order now: no proper courses until all the development is done and it's fun. Working on alternatives to the canopy: fog by palette changes and a starfield of snow and rain are built (`weather.h`, `flakes.h`; build 16), waiting for a verdict; a cuboid is next.
+- Sean's order now: no proper courses until all the development is done and it's fun. Working on alternatives to the canopy: fog by palette changes and a starfield of snow and rain are done (`weather.h`, `flakes.h`). Boxes, boards and tyres are built (build 17), waiting for a verdict. Then dust behind rivals, night, small roadside bits, rock walls, and a tuning session.
 - It runs on Sean's Mega SD (build 5, 30 December: races and saving work, "all good"). Frame drops haven't been measured there.
   See `docs/dev-setup.md`, "Mega SD". Raise `disc/version.txt` for every disc
   that goes on the card: the number is in the file names and on screen.

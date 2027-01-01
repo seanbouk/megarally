@@ -21,12 +21,14 @@ typedef struct {
     s16 wheel_x, wheel_z[2], tyres_z;                          /* wheel_z: rear, front */
     s16 half_l, half_w, track, axle[2];                        /* for the handling, 1/128 m: half its length, width and track; rear and front axles */
 } Model;
+typedef struct { u16 map; s16 w, h, across, down; } Face;     /* a box's (props.h): size in texels; texels a metre, 1/1024 */
+typedef struct { s16 l, w, h; Face end, side, top; } Kind;     /* half its length and width, and its height, 1/128 m */
 #include "panels.h"
 
 #define GA(r) (*(volatile u16 *)(0xFF8000 + (r)))
 
 typedef struct { u16 map, cells, start, off, w, h, trace; } Job;
-Job jobs[32], *volatile job_next, *volatile job_end;           /* chip_done in sub_crt.s runs these */
+Job jobs[48], *volatile job_next, *volatile job_end;           /* chip_done in sub_crt.s runs these */
 volatile u16 chip_idle = 1, chip_stopped;                      /* chip_stopped: stopwatch when the last one ended */
 void chip_done(void);
 void chip_kick(void);                                          /* start the next job if the chip is idle */

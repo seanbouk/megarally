@@ -15,6 +15,8 @@ __asm__(".globl __player\n__player:\n.globl __player_end\n__player_end:\n");
 void chip_done(void) {} void chip_kick(void) {} void clear_buf(void *e, u16 k) { (void)e; (void)k; }
 void trace_curve(void *t, s32 *p, u16 n) { (void)t; (void)p; (void)n; }
 void trace_lines(void *t, s32 *p, u16 n) { (void)t; (void)p; (void)n; }
+void trace_wall(void *t, s32 *p, u16 n) { (void)t; (void)p; (void)n; }
+void trace_top(void *t, s32 *p, u16 n) { (void)t; (void)p; (void)n; }
 void tilt_column(s16 *d, const s16 *s, s16 o) { (void)d; (void)s; (void)o; }
 void half_lines(s16 *a, s16 *b, const s16 *c, const s16 *d, s16 e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
 void copy_vs(s16 *d, const s16 *s) { (void)d; (void)s; } void copy_hs(s16 *d, const s16 *s) { (void)d; (void)s; }
@@ -63,8 +65,9 @@ static void bend(double kmh, double to, int lift) {
     printf("  in at %3.0f %s, let go at %2.0f: nose ends at %3.0f, slides up to %2.0f degrees, slowest %3.0f, gripping again after %.1fs at %3.0f km/h, %2.0fm on and %2.0fm across\n",
            kmh, lift ? "braking" : "flat out", to, nose_at, slip, low, out / 50., KMH(total()), pz / 4096. - z0, px / 4096. - x0);
 }
-int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road, 3 stopping, grass and the air, 4 rolling over, 5 racing the rivals, 6 comparing the cars, 7 the surfaces */
+int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot's races, 2 being put back on the road, 3 stopping, grass and the air, 4 rolling over, 5 racing the rivals, 6 comparing the cars, 7 the surfaces, 8 the trees, 9 boxes and tyres */
     int part = n_args > 1 ? atoi(arg[1]) : 0, bad = 0;
+    if (part != 9) val[T_BITS] = 0;                                            /* nothing in the way */
     open_field = part == 0;
     if (part == 0) {
         int i, j; start(0); for (i = 0; KMH(speed) < 100 && i < 2000; i++) step(P_B);
@@ -147,6 +150,34 @@ int main(int n_args, char **arg) {      /* 0 the car on its own, 1 the autopilot
                 robot = 0; printf(" course %d best %.1fs at %d%%", k, quick, at); took[force] += quick;
             }
             printf(" | rivals %.0f\n", 32 * took[0] / took[force]);
+        }
+        return 0;
+    }
+    if (part == 9) {                    /* into everything beside the road, from all round, at every speed, with the pedal down */
+        for (u16 k = 0; k < sizeof courses / sizeof *courses; k++) if (beside[k].solids) for (int soft = 0; soft < 2; soft++) {
+            int runs = 0, spins = 0, stuck = 0, met = 0, inside = 0, again = 0; double before = 0, after = 0, deepest = 0;
+            for (int i = 0; i < beside[k].solids; i++) for (int deg = 0; deg < 360; deg += 15) for (int go = 600; go <= 2800; go += 550) {
+                const Solid *o = &beside[k].solid[i]; if (o->soft != soft) continue;
+                start(k << 4); seg = o->seg; const Seg *g = &co->seg[seg];
+                heading = yaw = g->head + deg * 182; double a = heading * M_PI / 32768;
+                px = (s32)((o->x / 128. - sin(a) * 9) * 4096); pz = (s32)((o->z / 128. - cos(a) * 9) * 4096); lat = 0;
+                high = floor_y = floor_was = (s32)seg_y(g) << 9; vx = muls(sn(heading), go) >> 10; vz = muls(cs(heading), go) >> 10; speed = go; runs++;
+                int hit = 0, spun = 0, in = 0; double v0 = 0;
+                for (int n = 0; n < 200; n++) {
+                    int was = spinning, s1 = splash; double v = KMH(total()); step(P_B);
+                    if (spinning > was) { spun++; }
+                    if (!hit && (splash > s1 || KMH(total()) < v - 3)) { hit = 1; met++; before += v; after += KMH(total()); }
+                    for (int j = 0; j < beside[k].solids; j++) {
+                        const Solid *q = &beside[k].solid[j]; double b = q->head * M_PI / 32768, x = px / 4096. - q->x / 128., z = pz / 4096. - q->z / 128.;
+                        double on = q->l / 128. - fabs(x * sin(b) + z * cos(b)), off = q->w / 128. - fabs(x * cos(b) - z * sin(b)), d = on < off ? on : off;
+                        if (d > deepest) deepest = d;
+                        if (d > .5) in++;
+                    }
+                }
+                spins += spun; again += spun > 1; inside += in > 20; stuck += KMH(total()) < 3;
+            }
+            printf("course %d %s: %d runs, %d met it, %.0f km/h to %.0f, %d spins (%d more than once); our middle was at most %.2fm inside, stayed there %d times; not moving after 4 seconds %d\n",
+                   k, soft ? "tyres" : "boxes", runs, met, before / (met ? met : 1), after / (met ? met : 1), spins, again, deepest, inside, stuck);
         }
         return 0;
     }

@@ -6,6 +6,12 @@
 typedef struct { s32 x, z; s16 y, head; s8 bank; u8 side, gap[2]; } Seg;     /* one 4m piece of centreline; gap: to the canopy's edge, left and right, 1/4 m */
 typedef struct { const Seg *seg; u16 n; u8 surf[2], roof, ramp; } Course;      /* surf: what each of its looks is: GRAVEL...; roof: 0, or which canopy it has: 1... */
 enum { GRAVEL, TARMAC, SNOW };
+/* beside the road: see props.h. seg: the piece it's by. All in the order we come to them */
+typedef struct { u16 seg; s32 x, z; s16 head; u16 kind; } Prop;
+typedef struct { u16 seg; s32 x, z; s16 dx, dz; u16 n; } Tyres;                               /* a row of n stacks: the first, and how far to the next */
+typedef struct { u16 seg; s32 x, z; s16 head, l, w; u16 soft; } Solid;                        /* half its length and width; soft: tyres */
+typedef struct { const Prop *prop; const Tyres *tyres; const Solid *solid; u16 props, rows, solids; } Beside;
+#include "tyres.h"
 typedef struct { s16 row, tall, most, stem; } Strip;                 /* the canopy's picture, for each 4 pixels of gap (most: lines to stretch it over; stem: the row to repeat below that): see roof.h */
 #include "strips.h"
 #include "courses.h"
@@ -92,7 +98,8 @@ static u16 tun = T_TURN;
    SPIN  how fast it must hit the trees sideways to spin, in half metres a second; 0: never
    FALL  1 snow, 2 rain. This and the next two only work on TARMAC, CHANGING and SNOW, which each start with their own
    FOG   how thick it is
-   RUSH  how fast the snow or rain comes at us as we speed up */
+   RUSH  how fast the snow or rain comes at us as we speed up
+   BITS  what's beside the road, where there is anything: 1 boxes and boards, 2 tyres, 3 both */
 #define OWN(t) (OWNED >> (t) & 1)       /* is this setting each car's own? */
 #define OWNED (1UL << T_TURN | 1UL << T_BODY | 1UL << T_GRIP | 1UL << T_KEEP | 1UL << T_PUSH | 1UL << T_NOSE | 1UL << T_ROLL | 1UL << T_LAG | 1UL << T_GAS | 1UL << T_LIFT | 1UL << T_TARM | 1UL << T_SNOW | 1UL << T_PULL | 1UL << T_MASS)
 static u16 cars[NCARS][T_COUNT] = {
@@ -116,10 +123,10 @@ static const u8 rival_pace[NCARS][3] = {                         /* tarmac only 
 static u16 *my = cars[0];        /* the settings of the car being moved, and its body */
 static const Model *body = models;
 static void this_car(void) { my = cars[car]; body = &models[car]; }
-/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL LAG GAS LIFT TARM SNOW PULL PACE MASS KNOK ROOF GAP SPIN FALL FOG RUSH CARS AUTO */
-static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,   0,   0,   0,  32,   0,   4,  11,   8,   4,   0,   0,   8,   2,   0 };
-static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30, 40, 16,  16,  60,  60,  16,  48,   7,   8,  20,  20,  20,   2,  10,  30,   2,   1 };
-static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  0,  0,   0,   2,   2,   4,  16,   1,   0,   0,   2,   0,   0,   0,   0,   1,   0 };
+/*                                 TURN BODY GRIP KEEP PUSH GRAV NOSE WIDE CAM HILL TILT SIDE ROLL LAG GAS LIFT TARM SNOW PULL PACE MASS KNOK ROOF GAP SPIN FALL FOG RUSH BITS CARS AUTO */
+static u16 val[T_COUNT] =          {  0,   0,   0,   0,   0,  30,   0,  10,  12,   4,   5,   0,   0,  0,  0,   0,   0,   0,   0,  32,   0,   4,  11,   8,   4,   0,   0,   8,   3,   2,   0 };
+static const u16 valmax[T_COUNT] = { 30,  40,  60,   8,  60,  60,  12,  13,  18,   8,  16,   2,  30, 40, 16,  16,  60,  60,  16,  48,   7,   8,  20,  20,  20,   2,  10,  30,   3,   2,   1 };
+static const u16 valmin[T_COUNT] = {  2,   1,   2,   0,   5,   5,   0,   6,   7,   0,   0,   0,   0,  0,  0,   0,   2,   2,   4,  16,   1,   0,   0,   2,   0,   0,   0,   0,   0,   1,   0 };
 static __attribute__((noinline)) u16 *tuning(u16 t) { return OWN(t) ? &cars[car][t] : &val[t]; }
 static u16 next_car(u16 c) { return c == NCARS - 1 ? 0 : c + 1; }
 
@@ -146,6 +153,18 @@ static void set_width(void) {
 
 static void clear_puffs(void);
 static void set_surfaces(void);
+static const Beside *by_road;    /* what's beside this course, or 0 */
+static u8 first_of[3][64];       /* for each 8 pieces of the course: the first prop, row of tyres and solid thing from there on */
+#define FIRST_OF(what) first_of[what][seg < 4 ? 0 : (seg - 4) >> 3]
+static void find_firsts(void) {
+    u16 a = 0, b = 0, c = 0;
+    for (u16 i = 0; i < 64; i++) {
+        while (a < by_road->props && by_road->prop[a].seg < i * 8) a++;
+        while (b < by_road->rows && by_road->tyres[b].seg < i * 8) b++;
+        while (c < by_road->solids && by_road->solid[c].seg < i * 8) c++;
+        first_of[0][i] = a; first_of[1][i] = b; first_of[2][i] = c;
+    }
+}
 static u8 fogged;                /* this course has weather */
 static void set_weather(void);
 static u16 mist(u16 scale);
@@ -156,6 +175,8 @@ static __attribute__((noinline)) void start(u16 cmd) {
     fogged = co->roof == WEATHER && !(cmd & (CMD_SPLIT | CMD_SHOW));
     if (co->roof == WEATHER) { val[T_FALL] = weathers[(cmd >> 4) & 15][0]; val[T_FOG] = weathers[(cmd >> 4) & 15][1]; }
     set_weather();
+    by_road = cmd & (CMD_SPLIT | CMD_SHOW) || !beside[(cmd >> 4) & 15].solids ? 0 : &beside[(cmd >> 4) & 15];
+    if (by_road) find_firsts();
     set_heights(); set_width(); set_surfaces(); clear_puffs();
     seg = 0; px = s->x << 5; pz = s->z << 5;
     vx = vz = 0; heading = yaw = s->head; turning = steer = lat = speed = along = tip = 0; spin = 0;
@@ -358,6 +379,8 @@ static __attribute__((noinline)) void trees(const Seg *s) {
     }
 }
 
+#include "solid.h"
+
 static u16 passing(void);              /* rivals.h: there's another car in sight */
 static __attribute__((noinline)) void step(u16 pad) {
     const Seg *s = &co->seg[seg];
@@ -533,6 +556,7 @@ static __attribute__((noinline)) void step(u16 pad) {
         s = &co->seg[seg];
     }
     if (CANOPY && !split_on && !open_field) trees(s);
+    if (by_road && !open_field) solids();
     s16 wide_of = lat < 0 ? -lat : lat, away = wide_of - (strayed < 0 ? -strayed : strayed);
     if (wide_of < 3072 && !rolling) rolled = 0;
     if (!open_field && (wide_of > 6400 || (wide_of > 3072 && away >= 0 && !rolling && !flying && !rolled))) {      /* lost, and not on its way back: back on the road */
@@ -738,6 +762,9 @@ static u16 part_ticks[2][3] = { { 80, 70, 80 }, { 80, 70, 80 } };
 u16 drawn;
 
 #include "banner.h"
+static Bits bits;                /* props.h */
+static u16 prop_fresh, prop_ticks = 60;
+static void draw_prop(void);
 
 /* called often while the road is worked out: draw the cars as soon as Word RAM is ours. The chip then
    works in Word RAM while the road carries on in our own memory, so neither slows the other. */
@@ -747,6 +774,7 @@ void cars_when_ready(void) {
     drawn = 1;
     chip_begin();
     if (inf.banner.fresh) draw_banner();
+    if (prop_fresh) draw_prop();
     for (u16 i = 0; i < 2; i++) if (shades >> i & 1) draw_shadow(&pose[i], i);
     for (u16 i = 0; i < 2; i++) if (parts[i]) {
         if (parts[i] & 1) held[i] = pose[i];
@@ -785,6 +813,7 @@ static void afford(const Info *f) {
     if (fogged) room -= 768;                                     /* the colours and the snow */
     if (f->banner.cols) { room -= 384; spent += 24; }             /* its sprites take time as well; and some to spare */
     if (f->banner.fresh) { spent += board_ticks; room -= f->banner.cols * 96; }
+    if (by_road) { room -= bits.copy * 32 + 200 + bits.tyres * 96 + (bits.cols ? 500 : 0); if (prop_fresh) { spent += prop_ticks; any = 1; } }         /* a car can wait: there won't be another for a frame or two */
     parts[0] = parts[1] = shades = done = 0;
     for (u16 i = 0; i < 2; i++) if (!(draw_these >> i & 1)) half[i] = late[i] = 0;
     /* A flat spin needs a new picture every second frame, or it looks broken against a road that's moving smoothly. If two thirds of one fits in
@@ -860,6 +889,8 @@ static void my_car(u16 b, s16 x) {
 }
 
 #include "rivals.h"
+void trace_wall(void *t, s32 *p, u16 n), trace_top(void *t, s32 *p, u16 n);
+#include "props.h"
 
 /* where the dirt is on screen */
 static void place_puffs(u16 b, s16 middle, s16 across) {         /* across: half the width it can be seen in */
@@ -957,6 +988,7 @@ int main(void) {
             who = 0; n = 1;
             start(cmd); lap_started = 0; robot = 0; line_up(); waiting = 3 * COUNT + 25; f->big = 0; inf.place = 0; inf.car[0].tall = inf.car[1].tall = 8; inf.car[0].over = inf.car[1].over = 0;
             inf.car[0].show = inf.car[1].show = 0; inf.banner.cols = inf.banner.fresh = inf.banner.post[0].wide = inf.banner.post[1].wide = 0;
+            props_start();
             inf.puffs[0] = inf.puffs[1] = inf.near[0] = inf.near[1] = 0;
             if (split_on) {
                 swap(); start(cmd); lap_started = 0; robot = 1;
@@ -1003,6 +1035,7 @@ int main(void) {
             place_puffs(player(), split_on ? 80 + who * 160 : 160, split_on ? 80 : 160);
             place_banner();
             if (!split_on) { if (racing) show_rival(); else inf.car[1].show = 0; }
+            if (by_road) { u16 t = STOPWATCH; place_prop(); bits.took[0] = (STOPWATCH - t) & 0xFFF; t = STOPWATCH; place_tyres(); bits.took[1] = (STOPWATCH - t) & 0xFFF; }
         }
         if (!split_on && !show) afford(f);
         else { shades = done = draw_these; for (u16 i = 0; i < 2; i++) parts[i] = draw_these >> i & 1 ? 7 : 0; }
@@ -1021,6 +1054,7 @@ int main(void) {
         f->ticks_wait = lapse();
         f->ticks_chip = (chip_stopped - chip_t0) & 0xFFF; f->jobs = njobs;
         FR->i = *f;
+        if (by_road) memcpy(&FR->b, &bits, sizeof bits - (MOST_TYRES - bits.tyres) * sizeof bits.tyre[0]);
         give_wordram();                                            /* give Word RAM back */
     }
 }

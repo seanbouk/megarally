@@ -313,6 +313,10 @@ ROOF_COLOURS = {'canopy': [md(3, 2, 1), md(0, 1, 1), md(0, 2, 1), md(1, 3, 1), m
                 'canopy-pine': [md(3, 2, 1), md(0, 1, 1), md(0, 2, 2), md(1, 3, 2), md(4, 5, 6), md(7, 7, 7)]}
 ROOF_TILE = total
 roof_art, roof_offs, roof_sizes, roof_pals = b'', [], [], []
+import trackside as ts
+tyre_at, tyre_art = ts.tyre_tiles(swap('tyres', ts.tyre_sheet(), [0] * 10 + ts.PAL, new_colours=False, slots=range(10, 16))[0])
+print('tyres: %d tiles of 45' % (len(tyre_art) // 32))
+assert len(tyre_art) <= 45 * 32
 extra = line_map + b''.join(map(pack, line_tiles)) + big_art + fall_art          # goes after the maps of the cars' panels
 EXTRA_AT = 0x10000 - len(extra)
 open(OUT + '/extra.bin', 'wb').write(extra)
@@ -325,7 +329,7 @@ for kind in canopy.KINDS:
     print('%s: %d tiles of %d' % (kind.picture, len(roof.data), 1344 - total))
     assert total + len(roof.data) <= 1344, 'too many different 8x8 tiles in art/%s.png: %d over' % (kind.picture, total + len(roof.data) - 1344)
 print('canopies: %.1fKB' % (len(roof_art) / 1024))
-ROOF_AT = (0x40000 - len(roof_art)) & ~2047        # the end of Word RAM, after the cars' pictures
+ROOF_AT = (0x40000 - len(roof_art)) & ~31        # the end of Word RAM, after the cars' pictures
 open(OUT + '/roof.bin', 'wb').write(roof_art)
 
 # ---------------------------------------------------------------- car colours, 2-13: see gen_car.py
@@ -498,7 +502,7 @@ pals_of = dict(zip(NAMES, map(list, course_pals)))
 course_pals = b''.join(struct.pack('>32H', *p) for p in course_pals)
 
 blobs = [font, pictures[0][0].pack(), pictures[0][1], back.pack(), back_map, pictures[1][0].pack(), pictures[1][1], car_pals, struct.pack('>16H', *hud_pal),
-         puffs[0], medal_tiles, struct.pack('>12H', *medal_pal), puffs[1], course_pals]
+         puffs[0], medal_tiles, struct.pack('>12H', *medal_pal), puffs[1], course_pals, tyre_art]
 head, body, off = [], b'', len(blobs) * 8
 for b in blobs:
     b += b'\0' * (-len(b) % 4)
@@ -508,8 +512,8 @@ art = struct.pack('>%dI' % len(head), *head) + body
 print('art.bin %.1fKB of 64' % (len(art) / 1024))
 assert len(art) <= 65536
 open(OUT + '/art.bin', 'wb').write(art)
-open(OUT + '/art.h', 'w').write('#define FLAKES_AT 0x%x\n#define FLAKE_TILES %d\n#define SNOW_AT {%s}\n#define SNOW_WIDE {%s}\n#define RAIN_AT {%s}\n#define RAIN_HIGH {%s}\n#define DITHER_TILE %d\n#define ROAD_TILES %d\n#define DITHER {%s}\n' % (
-    0x10000 - len(fall_art), len(fall_tiles), ','.join(map(str, fall_at[:10])), ','.join(map(str, SNOW_WIDE)), ','.join(map(str, fall_at[10:])), ','.join(map(str, RAIN_HIGH)), DITHER_TILE, road_tiles,
+open(OUT + '/art.h', 'w').write('#define TYRE_TILES %d\n#define FLAKES_AT 0x%x\n#define FLAKE_TILES %d\n#define SNOW_AT {%s}\n#define SNOW_WIDE {%s}\n#define RAIN_AT {%s}\n#define RAIN_HIGH {%s}\n#define DITHER_TILE %d\n#define ROAD_TILES %d\n#define DITHER {%s}\n' % (
+    len(tyre_art) // 32, 0x10000 - len(fall_art), len(fall_tiles), ','.join(map(str, fall_at[:10])), ','.join(map(str, SNOW_WIDE)), ','.join(map(str, fall_at[10:])), ','.join(map(str, RAIN_HIGH)), DITHER_TILE, road_tiles,
     ','.join('{%s}' % ','.join(str(p.get(i, i)) for i in range(16)) for p in pairs)) + '#define ROAD_BASE %d\n#define BACK_BASE %d\n#define CAR_TILE %d\n#define ROOF_TILE %d\n#define ROOF_AT 0x%x\n#define EXTRA_AT 0x%x\n#define LINE_TILE %d\n#define LINE_TILES %d\n#define BIG_AT %d\n#define BIG_LETTERS "%s"\n#define ROOF_OFFS {%s}\n#define ROOF_SIZES {%s}\n'
                                 % (ROAD_BASE, BACK_BASE, CAR_TILE, ROOF_TILE, ROOF_AT, EXTRA_AT, ROAD_BASE + LINE_FROM, len(line_tiles), EXTRA_AT + len(line_map) + 32 * len(line_tiles), BIG, ','.join(map(str, roof_offs)), ','.join(map(str, roof_sizes))))
 
@@ -538,12 +542,16 @@ def gaps(name, i, n):
 
 
 h = open(OUT + '/courses.h', 'w')
+placed = []
 for ci, (name, pts, n, hf, bank, sf) in enumerate(COURSES):
     p = spline(pts, n)
     head = [math.atan2(p[(i + 1) % n][0] - p[i][0], p[(i + 1) % n][1] - p[i][1]) for i in range(n)]
     turn = [(head[(i + 1) % n] - head[i - 1] + math.pi) % (2 * math.pi) - math.pi for i in range(n)]
     smooth = [sum(turn[(i + j) % n] for j in range(-4, 5)) / 9 for i in range(n)]
     print('%-10s %4dm, tightest corner %3.0fm radius' % (name, n * SEG, 2 * SEG / max(map(abs, turn))))
+    placed.append(ts.place(name, p, head, turn))
+    if placed[-1][1]:
+        print('    tyres at pieces', sorted(r[0] for r in placed[-1][1]))
     h.write('static const Seg course%d[] = {\n' % ci)
     for i in range(n):
         b = max(-64, min(64, round(bank * 64 * smooth[i] / .16)))
@@ -551,6 +559,11 @@ for ci, (name, pts, n, hf, bank, sf) in enumerate(COURSES):
                                               (round(head[i] * 65536 / (2 * math.pi)) + 32768) % 65536 - 32768, b, int(sf(i / n) or LINED[ci] and i in (1, 2))) + gaps(name, i, n)))
     h.write('};\n')
 h.write('static const Course courses[] = {%s};\n' % ','.join('{course%d,%d,{%d,%d},%d,%d}' % ((i, c[2]) + look_of(c[0])[1] + (roof_no(c[0]), [n for n in NAMES if n in WEATHER].index(c[0]) if c[0] in WEATHER else 0)) for i, c in enumerate(COURSES)))
+for ci, lists in enumerate(placed):
+    for kind, letter, v in zip(('Prop', 'Tyres', 'Solid'), 'pts', lists):
+        if v:
+            h.write('static const %s %s%d[] = {%s};\n' % (kind, letter, ci, ','.join('{%s}' % ','.join(map(str, r)) for r in v)))
+h.write('static const Beside beside[] = {%s};\n' % ','.join('{%s}' % ','.join(['%s%d' % (l, ci) if v else '0' for l, v in zip('pts', lists)] + [str(len(v)) for v in lists]) for ci, lists in enumerate(placed)))
 h.write('static const u8 weathers[][2] = {%s};\n' % ','.join('{%d,%d}' % WEATHER.get(c[0], (0, 0)) for c in COURSES))
 h.write('static const u16 __attribute__((aligned(4))) ramps[][16][16] = {%s};\n' % ','.join('{%s}' % ','.join('{%s}' % ','.join(map(str, v[l * 16:l * 16 + 16])) for l in range(16))
                                                                 for v in (ramp(pals_of[n][:16], pals_of[n][31]) for n in NAMES if n in WEATHER)))
@@ -564,3 +577,9 @@ h.write('static const s16 rowtab[257] = {%s};\n' % ','.join(str(max(2, w) + 2 if
 h.close()
 open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const u8 course_picture[] = {%s}, course_roof[] = {%s}, course_line[] = {%s};\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'
     % (len(COURSES), len(CARS), ','.join(str(look_of(c[0])[0]) for c in COURSES), ','.join(str(roof_no(c[0])) for c in COURSES), ','.join(str(int(v)) for v in LINED), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c.name for c in CARS), ','.join('"%s"' % c.code for c in CARS)))
+
+open(OUT + '/trackside.h', 'w').write('/* made by tools/gen_game.py */\nstatic const u8 tyre_at[] = {%s}, tyre_size[] = {%s}, tyre_high[] = {%s}, tyre_wide[] = {%s};\nstatic const u16 prop_pal[] = {%s};\nstatic const u8 course_props[] = {%s};\n' % (
+    ','.join(map(str, tyre_at)), ','.join(str((w - 1) << 2 | h - 1) for w, h in ts.TILES), ','.join(str(h * 8) for w, h in ts.TILES), ','.join(str(w * 4) for w, h in ts.TILES),
+    ','.join(map(str, ts.PAL)), ','.join(str(int(any(v))) for v in placed)))
+open(OUT + '/tyres.h', 'w').write('/* made by tools/gen_game.py: which size of tyre stack for each height in pixels; how tall they are, 1/128 m */\nstatic const u8 tyre_for[32] = {%s};\n#define TYRE_TALL %d\n' % (
+    ','.join(str(min(range(len(ts.SIZES)), key=lambda k: abs(ts.SIZES[k][1] - v))) for v in range(32)), round(ts.TYRE_TALL * 128)))
