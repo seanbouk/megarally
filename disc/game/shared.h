@@ -36,11 +36,13 @@ typedef struct {
 #define BANNER_WIDE 312       /* pixels, at most: 39 columns of 3 tiles */
 #define WEATHER 3             /* a course's roof: 1 or 2 is a kind of tree, this is snow or rain with fog (weather.h) */
 #define FOG_ONLY 4            /* and this is just fog, which leaves room for boxes and tyres */
+#define NIGHT 5               /* dark, with headlights (night.h) */
+#define FOGGY(roof) ((roof) == WEATHER || (roof) == FOG_ONLY)
     u16 mist[2];              /* how fogged the rival and the banner are, 0-15 */
     u16 fall;                 /* 1 snow, 2 rain */
     s16 go, slide, swing, horizon, spare;                        /* how the camera has moved since the last frame, for the snow and rain: forwards and right, 1/128 m; turned right; the horizon's line */
 #define FOG_LINES 112         /* from the top of the view. Two colours of the road's palette for each: at the start of vst */
-    struct { s16 y; u16 size, tile; s16 x; } puff[2][PUFFS];     /* just as the sprite table has them, but for the link, and PUFF_TILE to add. 16x8, or 8x8 from PUFF_SMALL on */
+    struct { s16 y; u16 size, tile; s16 x; } puff[2][PUFFS + 2]; /* and the rival's tail lights at night. Just as the sprite table has them, but for the link, and PUFF_TILE to add. 16x8, or 8x8 from PUFF_SMALL on */
 #define PUFF_SMALL 24
     u16 speed;                /* km/h */
     u16 lap;                  /* 1..LAPS */

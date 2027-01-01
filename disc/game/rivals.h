@@ -148,8 +148,8 @@ static __attribute__((noinline)) void drive_rivals(void) {
         r->v += more;
         if (ahead < 60 * 128) {                                  /* its dust: speeding up or slowing down, and the bend it's in */
             const Seg *t = r->seg + 1 == co->n ? co->seg : s + 1;
-            u16 hard = (size(more) << 4) + size(muls(muls((s16)(t->head - s->head), r->v) >> 14, r->v) >> 9) + (size(r->skew) >> 4), held_ = looks[s->side]->is == TARMAC ? 260 : 70;
-            if (hard > held_) { r->dirt += hard - held_; if (r->dirt > ITS_EACH) r->dirt = ITS_EACH; }
+            u16 hard = (size(more) << 4) + size(muls(muls((s16)(t->head - s->head), r->v) >> 14, r->v) >> 9) + (size(r->skew) >> 4);
+            if (hard > 70) { r->dirt += mulu(hard - 70, out > edge || out < -edge ? 16 : looks[s->side]->dust) >> 4; if (r->dirt > ITS_EACH) r->dirt = ITS_EACH; }
         }
 
         s16 to = (line - out) << 1;

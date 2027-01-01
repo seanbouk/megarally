@@ -75,6 +75,14 @@ video memory or colours. Fog alone is fine (`FOG_ONLY`). Colours: 10-15 of the b
 - **Hitting them** (`solid.h`): boxes and boards bounce the car, and a hard hit along one is a flat spin. Tyres are soft. `tools/drive_test.sh` part 9 drives into all of them.
 - **Cost:** in design.md. It comes out of how often the cars are redrawn (`afford`), not the frame rate.
 
+## Night (NIGHT)
+- The video chip shows anything low priority at half brightness when nothing high priority is there, sprites included. At night the road, sky, rivals and roadside things are all low. Plane A (`night.h`, `tools/headlights.py`) is see-through, with a
+  beam of high priority cells on it: whatever's there is at full brightness. So rivals, boxes and dust light up by themselves as they come into it.
+- The plane has a row of cells for the beam at each of 46 distances, as wide as it is there. `beam()` picks the row for each pair of lines by the road's real distance, so it follows hills, and slides it to where the car points. Black dithering brings its edges down to half
+  brightness. Rows go by eights and columns by twos, so the dither keeps still.
+- Our car is high priority in darker colours, so its tail lights shine. The rival's (`tail_lights`) are two small high priority sprites: they're seen before the car is.
+- Colours: row 4 of `art/course-colours.png`, which are the lit ones. One player only: two players get it without headlights. It replaced ROADSIDE.
+
 ## The canopy (FOREST and PINES)
 - **A carpet of treetops, with the skew reversed in the art.** Every piece of the course (4m) has a row of overlapping crowns across it, with a gap for the
   road. Its top is where ROOF is above the ground there, and it goes down the screen to the top of the row in front. Far off, `road.s` skips
@@ -172,6 +180,7 @@ video memory or colours. Fog alone is fine (`FOG_ONLY`). Colours: 10-15 of the b
   (`shared.h`) when old times stop meaning anything. In the emulator they're in `build/Genesis Plus GX/scd_E.brm`,
   written when RetroArch closes. Headless runs start with none, unless `--save FOLDER` is given.
 - `throw_dirt`: dust comes from the driven wheels (`drives`) that we can see (`wheels_seen`, three at most), by how hard the tyres push: speeding up, slowing down or turning. A landing or a knock puffs from every wheel in sight.
+  Each surface lets through a share of that (`dust` in `surfaces`, of 16): tarmac 1, gravel 7, snow 11, grass 16. No landing puff on tarmac.
   It's kept in pixels from the car, with the ground's movement worked out once for each car (`ground_by`); full 3D for every puff took 1.5ms a frame more. Rivals have thinner dust (`its_dust`), from smaller pictures past 25m.
 - The numbers are `val` in `sub.c`: TURN, BODY, GRIP, KEEP, PUSH, GRAV, NOSE. They can be changed live (X, Y, Z).
   One car for now: all three on the grid drive the same.

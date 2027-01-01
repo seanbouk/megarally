@@ -12,6 +12,7 @@ typedef struct { u16 seg; s32 x, z; s16 dx, dz; u16 n; } Tyres;                 
 typedef struct { u16 seg; s32 x, z; s16 head, l, w; u16 soft; } Solid;                        /* half its length and width; soft: tyres */
 typedef struct { const Prop *prop; const Tyres *tyres; const Solid *solid; u16 props, rows, solids; } Beside;
 #include "tyres.h"
+#include "beam.h"
 typedef struct { s16 row, tall, most, stem; } Strip;                 /* the canopy's picture, for each 4 pixels of gap (most: lines to stretch it over; stem: the row to repeat below that): see roof.h */
 #include "strips.h"
 #include "courses.h"
@@ -172,8 +173,8 @@ static u16 mist(u16 scale);
 static __attribute__((noinline)) void start(u16 cmd) {
     co = &courses[(cmd >> 4) & 15]; car = cmd & 15; this_car(); boost = 0;
     const Seg *s = co->seg;
-    fogged = co->roof >= WEATHER && !(cmd & (CMD_SPLIT | CMD_SHOW));
-    if (co->roof >= WEATHER) { val[T_FALL] = weathers[(cmd >> 4) & 15][0]; val[T_FOG] = weathers[(cmd >> 4) & 15][1]; }
+    fogged = FOGGY(co->roof) && !(cmd & (CMD_SPLIT | CMD_SHOW));
+    if (FOGGY(co->roof)) { val[T_FALL] = weathers[(cmd >> 4) & 15][0]; val[T_FOG] = weathers[(cmd >> 4) & 15][1]; }
     set_weather();
     by_road = cmd & (CMD_SPLIT | CMD_SHOW) || !beside[(cmd >> 4) & 15].solids ? 0 : &beside[(cmd >> 4) & 15];
     if (by_road) find_firsts();
@@ -197,11 +198,11 @@ static s16 limit(s16 a) {
 
 /* What the road's made of. slide: how fast the grip goes in a big slide, as a shift (4: by half at 62km/h sideways);
    brake: 1/65536 m per step per step (260 is 10 m/s2); hand: the handbrake, the same; dare: how fast the autopilot goes, in eighths */
-typedef struct { u16 grip, slide, brake, hand, dare, is; } Surface;
+typedef struct { u16 grip, slide, brake, hand, dare, is, dust; } Surface;       /* dust: how much it throws up, of 16: the looser the more, and grass is 16 */
 static const Surface surfaces[3] = {
-    { T_GRIP, 4, 260,  80, 8, GRAVEL },            /* gravel */
-    { T_TARM, 5, 330, 110, 8, TARMAC },            /* tarmac */
-    { T_SNOW, 4, 150,  50, 6, SNOW },            /* snow or mud */
+    { T_GRIP, 4, 260,  80, 8, GRAVEL, 7 },            /* gravel */
+    { T_TARM, 5, 330, 110, 8, TARMAC, 1 },            /* tarmac */
+    { T_SNOW, 4, 150,  50, 6, SNOW, 11 },            /* snow or mud */
 };
 /* worked out once, as BANKS and MIX have no time to spare: for each of the course's looks, what it is and the rivals' pace on it */
 static const Surface *looks[2];
@@ -331,7 +332,7 @@ static void throw_dirt(u16 amount, u16 off, u16 all) {           /* off: bit 0 l
     ground_by(&g, vx >> 4, vz >> 4);
     move_puffs(player(), &g);
     if (splash) {                                                /* a landing or a knock: every wheel at once */
-        for (u16 w = 0; w < 4; w++) if (seen >> w & 1) one_puff(w, off, &g);
+        for (u16 w = 0; w < 4; w++) if (seen >> w & 1 && (leaves || road_is != TARMAC || off >> (w & 1) & 1)) one_puff(w, off, &g);
         splash = splash > 3 ? splash - 3 : 0;
         return;
     }
@@ -545,8 +546,7 @@ static __attribute__((noinline)) void step(u16 pad) {
         speed = f >> 4;
         push = f - ((s32)was << 4);
         churn = size(push) + size(bite);
-        u16 held_ = is == TARMAC && !sides ? 260 : 70;           /* the tyres hold this much without slipping: it only smokes when it's working hard */
-        churn = churn > held_ ? churn - held_ : 0;
+        churn = churn > 70 ? churn - 70 : 0;                     /* the tyres hold this much without slipping */
         ls = l >> 4;
         vx = (muls(speed, sh) + muls(ls, ch)) >> 10;
         vz = (muls(speed, ch) - muls(ls, sh)) >> 10;
@@ -617,7 +617,7 @@ static __attribute__((noinline)) void step(u16 pad) {
     if (swing < -VIEW_LIMIT) yaw = run - VIEW_LIMIT;
     spin += speed * 8;                                           /* a turn every 2.07m */
     springs(push);
-    throw_dirt(churn, off, rolling || spinning);
+    throw_dirt(mulu(churn, sides ? sides == 2 ? 16 : (g->dust + 16) >> 1 : g->dust) >> 4, off, rolling || spinning);
     cam_y += ((s16)(high >> 9) - cam_y) >> 2;                    /* with the car, so it's the road that drops away in a jump */
     if (!finished && !waiting) { race++; laptime++; }
 }
@@ -733,6 +733,7 @@ void odd_strip(Road *r) {
 
 #include "roof.h"
 #include "weather.h"
+#include "night.h"
 
 static __attribute__((noinline)) void road(void) {
     roofed = co->roof && !split_on;
@@ -754,7 +755,7 @@ static __attribute__((noinline)) void road(void) {
 
     /* the backdrop's horizon is at row 256 of its plane */
     inf.sky[0] = 256 - (hor >> 4);
-    if (roofed) { if (fogged) weather(rd.y); else roof(rd.y); }
+    if (roofed) { if (fogged) weather(rd.y); else if (co->roof == NIGHT) beam(rd.y); else roof(rd.y); }
 }
 
 static void tilt(void) {
@@ -849,6 +850,7 @@ static void afford(const Info *f) {
     s16 room = tilted ? 3100 : 5600;
     if (new_big) room -= 768;
     room -= (f->puffs[0] + f->puffs[1]) * 48;                     /* each takes the main CPU as long as copying this much */
+    if (by_road && co->roof == NIGHT) room -= 400;
     if (fogged) room -= 768;                                     /* the colours and the snow */
     if (f->banner.cols) { room -= 384; spent += 24; }             /* its sprites take time as well; and some to spare */
     if (f->banner.fresh) { spent += board_ticks; room -= f->banner.cols * 96; }
@@ -939,7 +941,7 @@ void trace_wall(void *t, s32 *p, u16 n), trace_top(void *t, s32 *p, u16 n);
 static __attribute__((noinline)) void place_puffs(u16 b, u16 small, s16 l, s16 r) {
     static const u8 up[PUFF_LIFE] = { 0, 0, 1, 1, 2, 2, 3, 3, 3, 3 }, look[PUFF_LIFE] = { 0, 0, 1, 1, 1, 2, 2, 2, 3, 3 };         /* pixels; which picture */
     const Puff *p = puffs[b];
-    const s16 tilt_ = split_on ? 0 : inf.tilt_now, front = (CANOPY && !split_on ? 0 : 0x8000) + (small ? PUFF_SMALL : 0);
+    const s16 tilt_ = split_on ? 0 : inf.tilt_now, front = ((CANOPY || co->roof == NIGHT) && !split_on ? 0 : 0x8000) + (small ? PUFF_SMALL : 0);
     const s16 mx = inf.car[b].x + 32 + 128 - (small ? 4 : 8), my_ = inf.car[b].shade_y + 16 + 128 - 6;
     const u16 size_ = small ? 0 : 4 << 8;
     typeof(&inf.puff[0][0]) o = inf.puff[b];
@@ -957,6 +959,24 @@ static __attribute__((noinline)) void place_puffs(u16 b, u16 small, s16 l, s16 r
         o++;
     }
     inf.puffs[b] = o - inf.puff[b];
+}
+
+/* the rival's tail lights at night, which are never dimmed: two more sprites, ahead of its dust */
+static __attribute__((noinline)) void tail_lights(void) {
+    const Pose *p = &pose[1];
+    const Model *m = &models[p->model];
+    s16 s_ = sn(p->yaw), c_ = cs(p->yaw), b = -m->half_l, wide = its_ground.wide;
+    if (c_ < 3000) return;
+    typeof(&inf.puff[0][0]) o = inf.puff[1];
+    u16 n = inf.puffs[1];
+    for (u16 i = n; i; i--) o[i + 1] = o[i - 1];
+    u16 big = wide > 9 * 256;
+    for (s16 a = 24 - m->half_w, k = 0; k < 2; k++, a = -a, o++) {
+        o->x = inf.car[1].x + 32 + 128 - 4 + (s16)(muls(hi((muls(c_, a) + muls(s_, b)) << 2), wide) >> 15);
+        o->y = inf.car[1].shade_y + 16 + 128 - 4 - (s16)(muls(hi((muls(c_, b) - muls(s_, a)) << 2), its_ground.deep) >> 15) - (s16)(muls(90, wide) >> 15);
+        o->size = 0; o->tile = 0xE000 + 36 + big;
+    }
+    inf.puffs[1] = n + 2;
 }
 
 /* ---- the turntable: no road, just cars to turn over */
@@ -1081,7 +1101,8 @@ int main(void) {
             place_puffs(player(), 0, split_on ? who * 160 : 0, split_on ? 160 + who * 160 : 320);
             place_banner();
             if (!split_on) { if (racing) show_rival(); else inf.car[1].show = 0;
-                if (inf.car[1].show && inf.car[1].tall == 8 && rival_z < 60 * 128) place_puffs(1, rival_z > 25 * 128, 0, 320); else inf.puffs[1] = 0; }
+                if (inf.car[1].show && inf.car[1].tall == 8 && rival_z < 60 * 128) place_puffs(1, rival_z > 25 * 128, 0, 320); else inf.puffs[1] = 0;
+                if (co->roof == NIGHT && inf.car[1].show && inf.car[1].tall == 8) tail_lights(); }
             if (by_road) { place_prop(); place_tyres(); }
         }
         if (!split_on && !show) afford(f);

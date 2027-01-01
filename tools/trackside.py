@@ -60,10 +60,11 @@ NAMES = list(KINDS)
 PROPS = {
     'FLAT RING': [(14, 1, 8, 0, 'block'), (34, 1, 8.5, 0, 'sign'), (54, -1, 8, 0, 'container'), (75, 1, 7, 90, 'hoarding'), (97, -1, 10.5, 0, 'hut'),
                   (119, 1, 12, 0, 'big sign'), (140, 1, 9.5, 35, 'container'), (162, -1, 7.5, 90, 'long hoarding'), (184, 1, 10.5, 0, 'hut')],
+    'NIGHT': [(18, 1, 8, 0, 'container'), (44, -1, 8.5, 0, 'sign'), (70, 1, 10.5, 0, 'hut'), (98, -1, 8, 0, 'block'), (126, 1, 12, 0, 'big sign'), (154, -1, 9.5, 35, 'container'), (182, 1, 7, 90, 'hoarding'), (210, -1, 10.5, 0, 'hut')],
     'CHANGING': [(18, 1, 8, 0, 'container'), (44, -1, 8.5, 0, 'sign'), (70, 1, 10.5, 0, 'hut'), (98, -1, 8, 0, 'block'), (126, 1, 12, 0, 'big sign'), (154, -1, 9.5, 35, 'container'), (182, 1, 7, 90, 'hoarding'), (210, -1, 10.5, 0, 'hut')],
     'CRESTS': [(14, 1, 8.5, 0, 'sign'), (45, -1, 8, 0, 'container'), (72, 1, 7, 90, 'hoarding'), (100, 1, 10.5, 0, 'hut'), (130, -1, 12, 0, 'big sign'), (160, 1, 8, 0, 'block'), (190, -1, 9, 25, 'container')],
 }
-TYRES = {'FLAT RING': (3, 5), 'CRESTS': (3, 5), 'CHANGING': (3, 3)}      # how many of the course's tightest bends get them, and how many rows of three: fewer in fog, which leaves less time
+TYRES = {'FLAT RING': (3, 5), 'CRESTS': (3, 5), 'CHANGING': (3, 3)}      # how many of the course's tightest bends get them, and how many rows of three: fewer in fog, which leaves less time. None at night
 TYRE_OUT = 6.6                                                  # from the middle of the road
 
 # ---- art/tyres.png: a stack at each size, 24x32 cells, standing on the bottom of the cell in the middle of its own tiles

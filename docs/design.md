@@ -238,8 +238,13 @@ Boxes, boards and tyres beside the road (build 17, 1 January 2027, waiting for a
 Build 18 (1 January 2027, waiting for a verdict). Sean on 17: "looks good", with far things drawn over near ones when off the course: fixed. Boxes and tyres in fog (CHANGING), and new dust for both cars. Emulator, autopilot, dropped frames in about a minute and a half of racing
 with nothing / boxes / tyres / both: FLAT RING 3/1/3/3, CRESTS 7/9/3/13, CHANGING 6/13/29/79. So in fog, one or the other. BANKS now drops 29 and FOREST 19 (were 0 and 1), from the extra dust.
 
+Build 19 (1 January 2027, waiting for a verdict). Sean on 18's dust: "a lot better", but too much, above all on tarmac; it should go from nearly none there to the most on the loosest. Done: puffs in the air on average (emulator, autopilot) gravel 3.0, snow 2.7, tarmac 0.4.
+Night with headlights is in, as the course NIGHT. Emulator, about a minute and a half: 21 dropped frames with nothing beside the road, 32 with boxes and boards. Tyres as well dropped 137, so it has none.
+
 ### Sound and loading (talked about 1 January 2027, nothing built)
 - Sean wants music from the CD, realistic car noises from the Mega CD's sample chip, and the PSG for menus and the like. Those don't get in each other's way: the chip has its own 64KB and eight voices.
+- The chip: eight voices, 8 bit, each with its own pitch, volume and left/right, up to about 32.5kHz. 64KB is 2 seconds at that rate, 4 at 16kHz, so engines are short loops. The menus can use it too, as nothing's racing then.
+- Menus: Sean wants a 90s Sega arcade feel, perhaps from the FM chip; Virtua Fighter is the reference. Its arcade board played samples (two MultiPCM chips), and used its FM chip, a relative of ours, only as a timer.
 - The one clash: the disc can't be read while it plays music. So each course loads everything first, then the music starts. That suits loading art per course too.
 - What's full is video memory and Word RAM. Program RAM has about 320KB free, for art and sounds waiting to be used.
 Others offered: rock walls (the canopy's method), night with headlights, long shadows, wet road reflections, dust behind rivals, small roadside signs and people, a helicopter and its shadow.
