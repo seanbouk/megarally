@@ -60,9 +60,10 @@ NAMES = list(KINDS)
 PROPS = {
     'FLAT RING': [(14, 1, 8, 0, 'block'), (34, 1, 8.5, 0, 'sign'), (54, -1, 8, 0, 'container'), (75, 1, 7, 90, 'hoarding'), (97, -1, 10.5, 0, 'hut'),
                   (119, 1, 12, 0, 'big sign'), (140, 1, 9.5, 35, 'container'), (162, -1, 7.5, 90, 'long hoarding'), (184, 1, 10.5, 0, 'hut')],
+    'CHANGING': [(18, 1, 8, 0, 'container'), (44, -1, 8.5, 0, 'sign'), (70, 1, 10.5, 0, 'hut'), (98, -1, 8, 0, 'block'), (126, 1, 12, 0, 'big sign'), (154, -1, 9.5, 35, 'container'), (182, 1, 7, 90, 'hoarding'), (210, -1, 10.5, 0, 'hut')],
     'CRESTS': [(14, 1, 8.5, 0, 'sign'), (45, -1, 8, 0, 'container'), (72, 1, 7, 90, 'hoarding'), (100, 1, 10.5, 0, 'hut'), (130, -1, 12, 0, 'big sign'), (160, 1, 8, 0, 'block'), (190, -1, 9, 25, 'container')],
 }
-TYRES = {'FLAT RING': 3, 'CRESTS': 3}                           # how many of the course's tightest bends get them
+TYRES = {'FLAT RING': (3, 5), 'CRESTS': (3, 5), 'CHANGING': (3, 3)}      # how many of the course's tightest bends get them, and how many rows of three: fewer in fog, which leaves less time
 TYRE_OUT = 6.6                                                  # from the middle of the road
 
 # ---- art/tyres.png: a stack at each size, 24x32 cells, standing on the bottom of the cell in the middle of its own tiles
@@ -108,6 +109,20 @@ def tyre_tiles(img):
     return at, out
 
 
+def in_fog(fog, thick):
+    """Each size is seen at one distance, so it's drawn in the colours it has there. Backdrop colours 2-7: black to fog in five steps, and white; 9 is the fog.
+    Returns C lists: for each size, what its black, grey and white become; and the colours"""
+    mix = lambda a, b, t: sum(round((a >> k & 7) + ((b >> k & 7) - (a >> k & 7)) * t) << k for k in (1, 5, 9))
+    out = []
+    for w, h in SIZES:
+        away = 256 * TYRE_TALL / h                                # metres; fog as set_weather() in weather.h has it
+        full, clear = 145 - 9 * thick, 24 - 2 * thick
+        f = min(1, max(0, (away - clear) / (full - clear)))
+        step = lambda v: (2, 3, 4, 5, 6, 9)[round(v * 5)]
+        out.append('{%d,%d,%d}' % (step(f), step(.4 + .6 * f), 7 if f < .8 else 9))
+    return ','.join(out), ','.join(str(v) for v in [mix(PAL[0], fog, i / 5) for i in range(5)] + [PAL[2]])
+
+
 # ---- where everything stands
 def place(name, pts, head, turn):
     """C lines for one course: props, rows of tyres, and what's solid"""
@@ -125,11 +140,12 @@ def place(name, pts, head, turn):
         solid.append((i, u(x), u(z), h, u(max(l, .15)), u(w), 0))
     assert all(b[0] - a[0] >= 19 for a, b in zip(props, props[1:])), 'too close together'
     used = set()
-    for _ in range(TYRES.get(name, 0)):
+    bends, long = TYRES.get(name, (0, 0))
+    for _ in range(bends):
         k = max((i for i in range(4, n - 6) if i not in used), key=lambda i: abs(turn[i]))
         used |= set(range(k - 16, k + 17))
         side = -1 if turn[k] > 0 else 1                           # outside the bend
-        for i in range(k - 2, k + 3):
+        for i in range(k - long // 2, k + long // 2 + 1):
             (x0, z0), (x1, z1) = at(i, side * TYRE_OUT), at(i + 1, side * TYRE_OUT)
             c = 3                                                 # props.h counts on three, and on each row starting where the last one ended
             dx, dz = (x1 - x0) / c, (z1 - z0) / c

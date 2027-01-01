@@ -5,6 +5,7 @@
 #define RIVALS     7
 #define FIRST      26          /* the last one starts this many pieces of the course ahead of the line-up: 104m, just out of sight */
 #define SPREAD     106         /* metres between them at the start */
+#define ITS_EACH   (PUFF_EACH + PUFF_EACH / 2)         /* its dust is thinner than ours */
 #define KEEP_OFF   100         /* metres: any closer to the one in front and it follows at that one's speed */
 #define SEE_AHEAD  (92 * 128)
 #define SEE_BEHIND (13 * 128)  /* show_rival stops sooner, once it's off the bottom of the screen */
@@ -19,23 +20,26 @@ typedef struct {
     s16 home;                  /* where across the road it likes to drive, 1/128 m */
     s16 skew, turn;            /* knocked round: its angle to the course, and how fast that's changing */
     u16 spin, look;            /* look: which livery */
+    u16 dirt;                  /* as ours: for its dust */
 } Rival;
 static Rival rivals[RIVALS];
 static s32 seen_at;            /* the one we can see: how far ahead, 1/128 m */
 static Rival *seen;
+static Ground its_ground;      /* for its dust */
 static s16 rival_z;            /* how far it is from the camera, 1/128 m */
 static u16 my_place;           /* 1-8 */
 
 static __attribute__((noinline)) void line_up(void) {
     static const s16 homes[4] = { 180, -180, 60, -240 };
     seen = 0; my_place = RIVALS + 1;
+    if (!split_on) no_puffs(1);
     pictured = 0; half[0] = half[1] = 0;                         /* no pictures left over from the last race */
     for (u16 i = 0; i < RIVALS; i++) {
         Rival *r = &rivals[i];
         u16 from = FIRST + (mulu(i, SPREAD) >> 2), k = from;
         r->lap = 0; while (k >= co->n) { k -= co->n; r->lap++; }
         r->at = (s32)from << 9;
-        r->seg = k; r->on = 0; r->v = r->sv = 0; r->skew = r->turn = 0; r->spin = 0; r->look = i & 1; r->near = 1;
+        r->seg = k; r->on = 0; r->v = r->sv = 0; r->skew = r->turn = 0; r->spin = r->dirt = 0; r->look = i & 1; r->near = 1;
         r->home = homes[i & 3]; r->side = (s32)r->home << 5;
     }
 }
@@ -98,6 +102,7 @@ static __attribute__((noinline)) void drive_rivals(void) {
     static u16 beat;
     u16 place = 1;
     beat++;
+    move_puffs(1, &its_ground);
     const Rival *last_seen = seen;                               /* after the finish only the one in sight is left, till it's out of sight */
     seen = 0;
     if (finished && !last_seen) return;
@@ -139,7 +144,13 @@ static __attribute__((noinline)) void drive_rivals(void) {
             r->on += r->v << 2;
             goto moved;
         }
-        r->v += more > 12 ? 12 : more < -26 ? -26 : more;
+        more = more > 12 ? 12 : more < -26 ? -26 : more;
+        r->v += more;
+        if (ahead < 60 * 128) {                                  /* its dust: speeding up or slowing down, and the bend it's in */
+            const Seg *t = r->seg + 1 == co->n ? co->seg : s + 1;
+            u16 hard = (size(more) << 4) + size(muls(muls((s16)(t->head - s->head), r->v) >> 14, r->v) >> 9) + (size(r->skew) >> 4), held_ = looks[s->side]->is == TARMAC ? 260 : 70;
+            if (hard > held_) { r->dirt += hard - held_; if (r->dirt > ITS_EACH) r->dirt = ITS_EACH; }
+        }
 
         s16 to = (line - out) << 1;
         to = to > 220 ? 220 : to < -220 ? -220 : to;
@@ -210,4 +221,14 @@ static __attribute__((noinline)) void show_rival(void) {
     inf.car[1].show = 1;
     inf.look = r->look; inf.mist[0] = mist(sc);
     draw_these |= 2; rival_now = r;
+    u16 h_ = head + r->skew;
+    its_ground.wide = sc; its_ground.deep = divs(muls(eye - h, sc), z);
+    ground_by(&its_ground, muls(sn(h_), r->v) >> 14, muls(cs(h_), r->v) >> 14);
+    if (r->dirt >= ITS_EACH) {
+        seen->dirt = 0;
+        u16 mask = wheels_seen(p->yaw) & drives[p->model];
+        if (!mask) return;
+        do its_dust.wheel = (its_dust.wheel + 1) & 3; while (!(mask >> its_dust.wheel & 1));
+        puff_from(1, &its_dust, its_dust.wheel, &models[p->model], p->yaw, &its_ground, side > edge || side < -edge ? 1 : looks[s->side]->is == TARMAC ? 2 : 0);
+    }
 }

@@ -14,7 +14,7 @@ typedef unsigned int u32; typedef signed int s32;
 /* settings, changed with X (next; previous with up held), Y (less) and Z (more) */
 enum { T_TURN, T_BODY, T_GRIP, T_KEEP, T_PUSH, T_GRAV, T_NOSE, T_WIDE, T_CAM, T_HILL, T_TILT, T_SIDE, T_ROLL, T_LAG, T_GAS, T_LIFT, T_TARM, T_SNOW, T_PULL, T_PACE, T_MASS, T_KNOK, T_ROOF, T_GAP, T_SPIN, T_FALL, T_FOG, T_RUSH, T_BITS, T_CARS, T_AUTO, T_COUNT };
 
-#define PUFFS      8          /* bits of dirt in the air, for each player */
+#define PUFFS      10         /* bits of dirt in the air, for each car */
 #define CARBUF     0x5000     /* the two 64x64 car pictures, from the start of Word RAM */
 
 #define SHADEBUF   0x6000     /* and their two 64x32 shadows */
@@ -30,16 +30,18 @@ typedef struct {
     struct { s16 x, y, shade_y; u16 show, fresh, tall, over; } car[2];     /* top left of each 64x64 car and its 64x32 shadow; fresh: redrawn this frame, bit 0 the car, bit 1 the shadow;
                                  show: 0 hidden, 1 shown, 2 shown but its shadow isn't ready;
                                  tall: rows of tiles that show, from the top (8 is all of it); over: it's in front of our car */
-    u16 puffs[2], near[2];    /* how many bits of dirt each player has, and how many are nearer than the car (they come first) */
+    u16 puffs[2];             /* how many bits of dirt each car has thrown up */
     struct { s16 x, y; u16 cols, fresh;                          /* the board over the line: its top left, and how many columns of tiles; 0: not in sight. fresh: redrawn this frame */
              struct { s16 x, top, foot; u16 wide; } post[2]; } banner;     /* wide: 0 not in sight, or which picture, 1-3 */
 #define BANNER_WIDE 312       /* pixels, at most: 39 columns of 3 tiles */
-#define WEATHER 3             /* a course's roof: 1 or 2 is a kind of tree, this is snow, rain or fog (weather.h) */
+#define WEATHER 3             /* a course's roof: 1 or 2 is a kind of tree, this is snow or rain with fog (weather.h) */
+#define FOG_ONLY 4            /* and this is just fog, which leaves room for boxes and tyres */
     u16 mist[2];              /* how fogged the rival and the banner are, 0-15 */
     u16 fall;                 /* 1 snow, 2 rain */
     s16 go, slide, swing, horizon, spare;                        /* how the camera has moved since the last frame, for the snow and rain: forwards and right, 1/128 m; turned right; the horizon's line */
 #define FOG_LINES 112         /* from the top of the view. Two colours of the road's palette for each: at the start of vst */
-    struct { s16 y; u16 tile; s16 x; } puff[2][PUFFS];           /* 16x16; tile: from PUFF_TILE */
+    struct { s16 y; u16 size, tile; s16 x; } puff[2][PUFFS];     /* just as the sprite table has them, but for the link, and PUFF_TILE to add. 16x8, or 8x8 from PUFF_SMALL on */
+#define PUFF_SMALL 24
     u16 speed;                /* km/h */
     u16 lap;                  /* 1..LAPS */
     u16 race, laptime, last, best;     /* in 50ths of a second; 0 = none yet */
@@ -64,7 +66,7 @@ typedef struct {
     u16 cols, rows, set, rank;        /* cols: 0, nothing to show. rank: how many cars are in front of it */
     u16 from, copy, to;       /* tiles to copy this frame: the first, how many, which set */
     u16 tyres, cut[2];        /* stacks, nearest first; how many are in front of the first car, and of the second */
-    u16 took[2];              /* sub CPU stopwatch: working out the box, and the tyres */
+    u16 at, mist;             /* how many stacks are in front of the box; how fogged the box is, 0-15 */
     struct { s16 y; u16 size; s16 x; } tyre[MOST_TYRES];
 } Bits;
 _Static_assert(sizeof(Bits) % 4 == 0, "pad Bits to a whole number of longs");

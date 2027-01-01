@@ -308,6 +308,7 @@ for t, m, _, _ in pictures:
     far = {struct.unpack_from('>H', m, (s * 16 + y) * 128 + x * 2)[0] & 0x7FF for s in range(4) for y in range(4) for x in range(64)}
     print('fog: %d far tiles of %d' % (len(far), 1336 - DITHER_TILE))
     assert DITHER_TILE + len(far) <= 1336, 'too many tiles in the far part of the road for fog'
+    assert len(far) <= len(back.data), 'too many tiles in the far part of the road for fog with boxes'
 
 ROOF_COLOURS = {'canopy': [md(3, 2, 1), md(0, 1, 1), md(0, 2, 1), md(1, 3, 1), md(3, 4, 1), md(5, 6, 2)],
                 'canopy-pine': [md(3, 2, 1), md(0, 1, 1), md(0, 2, 2), md(1, 3, 2), md(4, 5, 6), md(7, 7, 7)]}
@@ -336,35 +337,37 @@ open(OUT + '/roof.bin', 'wb').write(roof_art)
 car_pals = b''.join(struct.pack('>16H', *p) for p in car_palettes())
 hud_pal = [0, 0] + [0] * 12 + [md(7, 6, 1), md(7, 7, 7)]
 
-# ---------------------------------------------------------------- dirt thrown up by the wheels: 16x16, the road's palette
-def puff(kind, frame):
-    lite, mid, dark = ((EDGE_L, SAND, ROAD_L), (GR_F, GR_L, GR_D), (EDGE_L, FOAM, EDGE_L))[kind]      # dirt, grass, snow
-    size = (4.5, 6.6, 8, 8.4)[frame]                    # spreads out and breaks up
-    full = (1, .95, .75, .42)[frame]
+# ---------------------------------------------------------------- dirt thrown up by the wheels, the road's palette: 16x8, and 8x8 for a car further off
+def puff(kind, frame, small):
+    lite, mid, dark = ((EDGE_L, SAND, ROAD_L), (GR_F, GR_L, GR_D), (EDGE_L, FOAM, EDGE_L))[kind]      # dirt, grass, smoke or snow
+    wide, high = (5.5, 7, 8, 8)[frame], (4.5, 6.5, 7.5, 6.5)[frame]      # as wide as the tyre's mark from the start; then it breaks up
+    full = (1, .9, .62, .34)[frame]
+    if small:
+        wide /= 2; high /= 2
 
-    def px(x, y):
-        dx, dy = x - 7.5, y - 7.5
-        r = math.hypot(dx, dy) / (size * (.8 + .2 * math.sin(3 * math.atan2(dy, dx) + frame * 2 + kind)))
-        lump = hsh(x >> 1, y >> 1, frame, kind) % 100 / 100         # lumps of two pixels, or it's just noise
-        if r > 1 or lump > full * (1.25 - r * .5):
+    def px(x, y):                                       # y up from the ground
+        dx, up = (x - (3.5 if small else 7.5)) / wide, (7 - y + .5) / high
+        edge = dx * dx + max(0, up - .35) ** 2 * 2.2
+        lump = hsh(x if small else x >> 1, y if small else y >> 1, frame + 4 * small, kind) % 100 / 100
+        if up > 1 or edge > 1 or lump > full * (1.3 - edge * .5):
             return 0
-        return lite if dy < -size * .25 else dark if dy > size * .4 else mid
-    return [[px(x, y) for x in range(16)] for y in range(16)]
+        return lite if up > .6 else dark if up < .25 and frame else mid
+    return [[px(x, y) for x in range(8 if small else 16)] for y in range(8)]
 
 
-def puff_tiles(img):
-    return b''.join(pack([img[ty + y][tx + x] for y in range(8) for x in range(8)]) for tx in (0, 8) for ty in (0, 8))
+def puff_tiles(img, high=16):
+    return b''.join(pack([img[ty + y][tx + x] for y in range(8) for x in range(8)]) for tx in range(0, len(img[0]), 8) for ty in range(0, high, 8))
 
 
-# a sheet: dirt, grass, snow down it, four ages across. If the road's colours changed, use the nearest
+# a sheet: dirt, grass, smoke down it, four ages across, then the same four small. If the road's colours changed, use the nearest
 road_pal = pictures[0][2]
 to = [0] + [nearest(rgb(c), road_pal) for c in built_in[1:]]
-sheet = [sum(([to[v] for v in puff(k, f)[y]] for f in range(4)), []) for k in range(3) for y in range(16)]
+sheet = [sum(([to[v] for v in puff(k, f, s)[y]] for s in (0, 1) for f in range(4)), []) for k in range(3) for y in range(8)]
 sheet, _ = swap('dirt', sheet, road_pal, new_colours=False)
 puffs = []
 for _, _, pal, _ in pictures:                      # the same dirt in each picture's colours
     to = [0] + [i if pal[i] == road_pal[i] else nearest(rgb(road_pal[i]), pal) for i in range(1, 16)]
-    puffs.append(b''.join(puff_tiles([[to[v] for v in row[f * 16:f * 16 + 16]] for row in sheet[k * 16:k * 16 + 16]]) for k in range(3) for f in range(4)))
+    puffs.append(b''.join(puff_tiles([[to[v] for v in row[x:x + w]] for row in sheet[k * 8:k * 8 + 8]], 8) for at, w in ((0, 16), (64, 8)) for k in range(3) for x in range(at, at + 4 * w, w)))
 
 # ---------------------------------------------------------------- medals for the grid: gold, silver, bronze, none. 16x16 each
 medal_cols = [0, 0, md(7, 6, 2), md(6, 4, 0), md(3, 2, 0), md(7, 7, 7), md(5, 5, 6), md(2, 2, 3), md(6, 4, 2), md(5, 2, 1), md(2, 1, 0), md(2, 2, 2)]
@@ -526,7 +529,7 @@ CANOPY = {'FOREST': [(0, None), (.04, None), (.045, (6, 6)), (.10, (5.5, 5.5)), 
                     (.505, (6, 6)), (.56, (6, 4.5)), (.62, (6, 6)), (.68, (4.2, 4.2)), (.74, (4.2, 4.2)), (.80, (6.5, 6.5)), (.88, (5, 5)), (.955, (6, 6)), (.96, None), (1, None)]}
 
 
-roof_no = lambda name: ROOFS[name] + 1 if name in ROOFS else 3 if name in WEATHER else 0        # 3: WEATHER in shared.h
+roof_no = lambda name: ROOFS[name] + 1 if name in ROOFS else (3 if WEATHER[name][0] else 4) if name in WEATHER else 0        # 3, 4: WEATHER and FOG_ONLY in shared.h
 
 
 def gaps(name, i, n):
@@ -578,8 +581,8 @@ h.close()
 open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const u8 course_picture[] = {%s}, course_roof[] = {%s}, course_line[] = {%s};\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'
     % (len(COURSES), len(CARS), ','.join(str(look_of(c[0])[0]) for c in COURSES), ','.join(str(roof_no(c[0])) for c in COURSES), ','.join(str(int(v)) for v in LINED), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c.name for c in CARS), ','.join('"%s"' % c.code for c in CARS)))
 
-open(OUT + '/trackside.h', 'w').write('/* made by tools/gen_game.py */\nstatic const u8 tyre_at[] = {%s}, tyre_size[] = {%s}, tyre_high[] = {%s}, tyre_wide[] = {%s};\nstatic const u16 prop_pal[] = {%s};\nstatic const u8 course_props[] = {%s};\n' % (
+open(OUT + '/trackside.h', 'w').write('/* made by tools/gen_game.py */\nstatic const u8 tyre_at[] = {%s}, tyre_size[] = {%s}, tyre_high[] = {%s}, tyre_wide[] = {%s};\nstatic const u16 prop_pal[] = {%s};\nstatic const u8 course_props[] = {%s};\nstatic const u8 tyre_fog[][3] = {%s};\nstatic const u16 tyre_fog_pal[] = {%s};\n' % (
     ','.join(map(str, tyre_at)), ','.join(str((w - 1) << 2 | h - 1) for w, h in ts.TILES), ','.join(str(h * 8) for w, h in ts.TILES), ','.join(str(w * 4) for w, h in ts.TILES),
-    ','.join(map(str, ts.PAL)), ','.join(str(int(any(v))) for v in placed)))
+    ','.join(map(str, ts.PAL)), ','.join(str(int(any(v))) for v in placed), *ts.in_fog(pals_of['CHANGING'][31], WEATHER['CHANGING'][1])))
 open(OUT + '/tyres.h', 'w').write('/* made by tools/gen_game.py: which size of tyre stack for each height in pixels; how tall they are, 1/128 m */\nstatic const u8 tyre_for[32] = {%s};\n#define TYRE_TALL %d\n' % (
     ','.join(str(min(range(len(ts.SIZES)), key=lambda k: abs(ts.SIZES[k][1] - v))) for v in range(32)), round(ts.TYRE_TALL * 128)))

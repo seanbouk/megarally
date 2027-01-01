@@ -21,7 +21,7 @@ static void throw_flake(Flake *f, u16 anywhere) {
     f->flip = dice() & 0x1800;
 }
 
-static void flakes_setup(void) {
+static SMALL void flakes_setup(void) {
     for (u16 i = 1; i < 258; i++) {
         u16 z = i << 4;
         flake_scale[i] = z < FLAKE_NEAR ? 32767 : divu(256UL * 16384 / 4, z >> 2) >= 32768 ? 32767 : divu(256UL * 16384 / 4, z >> 2);

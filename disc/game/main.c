@@ -22,9 +22,11 @@
 #define MASK_TILE (CAR_TILE + 128)    /* 8 black tiles */
 #define CLEAR_TILE (MASK_TILE + 8)
 #define SHADE_TILE (CLEAR_TILE + 1)   /* the two cars' shadows, 32 tiles each */
-#define PUFF_TILE (SHADE_TILE + 64)   /* dirt in the air: 4 tiles each */
+#define PUFF_TILE (SHADE_TILE + 64)   /* dirt in the air: 24 tiles of 16x8, then 12 small ones. 12 spare */
 #define MEDAL_TILE (PUFF_TILE + 48)   /* gold, silver, bronze, none: 4 tiles each */
                                       /* then ROOF_TILE, the canopy */
+#define PROP_TILE (ROOF_TILE + 129)   /* beside the road: two sets of PROP_TILES after the banner's, then the tyres */
+#define FOG_TILE  1335                /* solid fog, where there's no snow or rain: the last one before the third big letter's */
 #define V_HS    0xA800
 #define V_SPR   0xAC00
 #define V_WIN   0xB000
@@ -43,6 +45,8 @@ extern u8 hint_flat[], hint_tilt[], hint_split[];
 void copy_longs(void *dst, const void *src, u16 longs);
 u16 idle_wait(void);
 
+/* what's only used in menus and while loading is made small, not fast: work RAM is nearly full */
+#define SMALL __attribute__((noinline, optimize("Os")))
 static u16 idle_max, busy, drops;
 static Saved bests;
 u16 cost[10];                      /* for headless runs: see tools/cost.sh */
@@ -92,12 +96,11 @@ static void clear_window(void) {
 }
 
 /* For fog: the far rows of the road are one flat shade of each colour (the bands would flicker), so make them a chequer of the light and dark shades.
-   They reach each step of the fog on different lines, which breaks up the joins. New tiles, after the banner's */
-static void dither(u16 picture, u16 map, u16 tiles) {
+   They reach each step of the fog on different lines, which breaks up the joins. New tiles: after the banner's, or where the backdrop's were if boxes need that */
+static SMALL void dither(u16 picture, u16 map, u16 tiles, u16 next) {
     static const u8 swap[2][16] = DITHER;
     u16 *made = (u16 *)vst_table;                                /* borrowed: nothing's being shown. 3.5KB */
     u32 len; const u16 *m = (const u16 *)blob(map, &len); const u8 *t = blob(tiles, &len);
-    u16 next = DITHER_TILE;
     for (u16 i = 0; i < ROAD_TILES; i++) made[i] = 0;
     for (u16 set = 0; set < 64; set += 16) for (u16 y = set; y < set + 4; y++) for (u16 x = 0; x < 64; x++) {
         u16 v = m[y * 64 + x], n = (v & 0x7FF) - ROAD_BASE;
@@ -117,31 +120,33 @@ static void dither(u16 picture, u16 map, u16 tiles) {
 
 static u16 road_now, roof_now;       /* which road picture is loaded; which canopy plane A has on it, 0 for none */
 /* The road normally has priority, and the cars too. On a course with a canopy the canopy has it instead, so it's in front of the cars */
-static void load_road(u16 picture, u16 roof, u16 line) {
+static SMALL void load_road(u16 picture, u16 roof, u16 line) {
     static const u8 tiles[2] = { 1, 5 }, map[2] = { 2, 6 }, dirt[2] = { 9, 12 };
+    if (roof_now == FOG_ONLY) put(VRAM((u32)BACK_BASE * 32), 3);           /* the backdrop's tiles, which dither() used */
     road_now = picture | line << 8; roof_now = roof;
     put(VRAM((u32)ROAD_BASE * 32), tiles[picture]);
     u32 len; const u16 *p = (const u16 *)blob(map[picture], &len);
     VCTRL32 = VRAM((u32)V_B);
-    for (len >>= 1; len; len--) VDATA = roof && roof != WEATHER ? *p++ & 0x7FFF : *p++;
+    for (len >>= 1; len; len--) VDATA = roof && roof < WEATHER ? *p++ & 0x7FFF : *p++;
     if (line) {                      /* it only uses the first of the road's two looks: the other one is the start line */
         p = (const u16 *)(WORDRAM + EXTRA_AT);
         VCTRL32 = VRAM((u32)V_B + 32 * 128);
-        for (u16 i = 0; i < 32 * 64; i++) VDATA = roof && roof != WEATHER ? *p++ & 0x7FFF : *p++;
+        for (u16 i = 0; i < 32 * 64; i++) VDATA = roof && roof < WEATHER ? *p++ & 0x7FFF : *p++;
         VCTRL32 = VRAM((u32)LINE_TILE * 32);
         for (u16 i = 0; i < LINE_TILES * 16; i++) VDATA = *p++;
     }
-    if (roof == WEATHER) {           /* the backdrop is nothing but fog: one tile. Then the snow and rain's tiles, two bits a pixel */
-        VCTRL32 = VRAM((u32)ROOF_TILE * 32);
+    if (roof >= WEATHER) {           /* the backdrop is nothing but fog: one tile. Then the snow and rain's tiles, two bits a pixel */
+        u16 fog_tile = roof == WEATHER ? ROOF_TILE : FOG_TILE;
+        VCTRL32 = VRAM((u32)fog_tile * 32);
         for (u16 i = 0; i < 8; i++) VDATA32 = 0x99999999;
         p = (const u16 *)(WORDRAM + FLAKES_AT);
-        for (u16 i = 0; i < FLAKE_TILES * 8; i++) {
+        if (roof == WEATHER) for (u16 i = 0; i < FLAKE_TILES * 8; i++) {
             u16 v = *p++;
             for (u16 half = 0; half < 2; half++) { u16 o = 0; for (u16 k = 0; k < 4; k++, v <<= 2) o = o << 4 | (v >> 14 ? (v >> 14) + 9 : 0); VDATA = o; }
         }
         VCTRL32 = VRAM((u32)V_A);
-        for (u16 i = 0; i < 64 * 64; i++) VDATA = 0x2000 | ROOF_TILE;
-        dither(picture, map[picture], tiles[picture]);
+        for (u16 i = 0; i < 64 * 64; i++) VDATA = 0x2000 | fog_tile;
+        dither(picture, map[picture], tiles[picture], roof == WEATHER ? DITHER_TILE : BACK_BASE);
     } else if (roof) {
         /* the plane: its lower half at rows 0-191, the backdrop round its horizon at 192-319, then its upper half.
            We have the right half of it; the left is the same, flipped */
@@ -161,7 +166,7 @@ static void load_road(u16 picture, u16 roof, u16 line) {
     put(VRAM((u32)PUFF_TILE * 32), dirt[picture]);
 }
 
-static void setup(void) {
+static SMALL void setup(void) {
     static const u16 regs[] = { 0x8004, 0x8134, 0x8230, 0x832C, 0x8407, 0x8556, 0x8700, 0x8AFF, 0x8B03, 0x8C81,
                                 0x8D2A, 0x8F02, 0x9011, 0x9100, 0x921C };
     for (u16 i = 0; i < sizeof regs / 2; i++) VCTRL = regs[i];
@@ -252,7 +257,7 @@ static void medal(u16 x, u16 y, u16 m) {
     at(x, y + 1); VDATA = t + 1; VDATA = t + 3;
 }
 
-static void grid(void) {
+static SMALL void grid(void) {
     for (u16 y = GRID_Y - 3; y < GRID_Y + NCOURSES * 2; y++) { at(GRID_X, y); for (u16 x = GRID_X; x < 40; x++) VDATA = WHITE; }
     for (u16 r = 0; r < NCOURSES; r++) {
         ink = r == sel_course ? WHITE : GREY;
@@ -318,10 +323,10 @@ static void nth(u16 p) {                         /* 3 letters */
 /* The banner's tiles go where this course has room: after the start line's in the road's, or where the canopy would be. 117 for the board, then 3 widths of post */
 static u16 banner_tile, banner_attr;
 #define POST_TILE (banner_tile + BANNER_WIDE / 8 * 3)
-static void banner_setup(u16 roof) {
+static SMALL void banner_setup(u16 roof) {
     static const u32 posts[3] = { 0x000E0000, 0x00EF1000, 0x0EEFF100 };
-    banner_tile = roof == WEATHER ? ROOF_TILE + 1 + FLAKE_TILES : roof ? LINE_TILE + LINE_TILES : ROOF_TILE;
-    banner_attr = roof == WEATHER ? 0xA000 : 0xC000;             /* in fog it has the backdrop's palette, which is free, to fade with */
+    banner_tile = roof == WEATHER ? ROOF_TILE + 1 + FLAKE_TILES : roof && roof != FOG_ONLY ? LINE_TILE + LINE_TILES : ROOF_TILE;
+    banner_attr = roof >= WEATHER ? 0xA000 : 0xC000;             /* in fog it has the backdrop's palette, which is free, to fade with */
     VCTRL32 = VRAM((u32)POST_TILE * 32);
     for (u16 i = 0; i < 3; i++) for (u16 k = 0; k < 32; k++) VDATA32 = posts[i];
 }
@@ -389,7 +394,6 @@ static void big_letters(u16 what) {
 #include "flakes.h"
 
 /* beside the road: the stacks of tyres from one number to another, and the box or board */
-#define PROP_TILE (ROOF_TILE + 129)   /* two sets of PROP_TILES after the banner's, then the tyres */
 static Bits bits;
 static u16 by_road;
 static u16 *tyre_sprites(u16 *s, u16 *n, u16 from, u16 to) {
@@ -398,6 +402,12 @@ static u16 *tyre_sprites(u16 *s, u16 *n, u16 from, u16 to) {
         *s++ = bits.tyre[from].y - tyre_high[k] + 128; *s++ = tyre_size[k] << 8 | (*n)++; *s++ = 0xA000 + PROP_TILE + 2 * PROP_TILES + tyre_at[k]; *s++ = bits.tyre[from].x - tyre_wide[k] + 128;
     }
     return s;
+}
+static u16 *prop_sprites(u16 *s, u16 *n);
+static u16 *beside_sprites(u16 *s, u16 *n, u16 from, u16 to, u16 rank) {      /* the tyres, and the box in its place among them */
+    if (!bits.cols || bits.rank != rank) return tyre_sprites(s, n, from, to);
+    u16 at = bits.at < from ? from : bits.at > to ? to : bits.at;
+    return tyre_sprites(prop_sprites(tyre_sprites(s, n, from, at), n), n, at, to);
 }
 static u16 *prop_sprites(u16 *s, u16 *n) {
     u16 t = 0xA000 + PROP_TILE + (bits.set ? PROP_TILES : 0), y = bits.y + 128;
@@ -436,15 +446,15 @@ static void sprites(const Info *f) {
             *s++ = at_y + 128; *s++ = (tall - 1) << 8 | n++; *s++ = banner_attr + POST_TILE + (f->banner.post[i].wide - 1) * 4; *s++ = f->banner.post[i].x + 128;
         }
     }
-#define PUFFS_IN(c, from, to) for (u16 i = from; i < to; i++) { \
-        *s++ = f->puff[c][i].y + 128; *s++ = 5 << 8 | n++; *s++ = front + PUFF_TILE + f->puff[c][i].tile; *s++ = f->puff[c][i].x + 128; }
-    if (f->mode != M_SPLIT) PUFFS_IN(0, 0, f->near[0])
+#define PUFFS_IN(c, from, to, most) { \
+        const u32 *p = (const u32 *)&f->puff[c][from]; \
+        for (u16 i = (to) - (from); i && n < most; i--, s += 4) { ((u32 *)s)[0] = *p++ | n++; ((u32 *)s)[1] = *p++ + ((u32)PUFF_TILE << 16); } }
     for (u16 j = 0; j < 2; j++) {                                /* ours first, so it covers the rival, unless that's nearer */
         if (by_road) {
-            s = tyre_sprites(s, &n, j ? bits.cut[0] : 0, bits.cut[j]);
-            if (bits.cols && bits.rank == j) s = prop_sprites(s, &n);
+            s = beside_sprites(s, &n, j ? bits.cut[0] : 0, bits.cut[j], j);
         }
         u16 c = j ^ f->car[1].over, tall = f->car[c].tall;
+        if (f->mode != M_SPLIT) PUFFS_IN(c, 0, f->puffs[c], 36)      /* all from wheels we can see, so in front of it. At most, so there's always room for the cars, 16 each */
         if (!f->car[c].show) continue;
         u16 y = f->car[c].y + 128, x = f->car[c].x + 128, t = front + (c ? 0x6000 : 0x4000) + CAR_TILE + c * 64;
         for (u16 i = 0; i < 8; i++, x += 8, t += 8) {
@@ -454,14 +464,12 @@ static void sprites(const Info *f) {
         }
     }
     if (by_road) {
-        s = tyre_sprites(s, &n, bits.cut[1], bits.tyres);
-        if (bits.cols && bits.rank > 1) s = prop_sprites(s, &n);
+        s = beside_sprites(s, &n, bits.cut[1], bits.tyres, 2);
     }
     for (u16 c = 0; c < 2; c++) if (f->car[c].show == 1 && f->car[c].tall == 8) for (u16 i = 0; i < 2; i++) {        /* the shadows, behind both */
         *s++ = f->car[c].shade_y + 128; *s++ = 15 << 8 | n++; *s++ = front + 0x6000 + SHADE_TILE + c * 32 + i * 16; *s++ = f->car[c].x + 128 + i * 32;
     }
-    if (f->mode != M_SPLIT) PUFFS_IN(0, f->near[0], f->puffs[0])
-    else for (u16 c = 0; c < 2; c++) PUFFS_IN(c, 0, f->puffs[c])                          /* last: the cars and shadows already fill the 20 sprites a line can have */
+    if (f->mode == M_SPLIT) for (u16 c = 0; c < 2; c++) PUFFS_IN(c, 0, f->puffs[c], 80)                          /* last: the cars and shadows already fill the 20 sprites a line can have */
     if (n == 1) { spr[0] = spr[1] = 0; s += 4; } else s[-3] &= 0xFF00;
     if (falling && f->fall && n > 1 && n < 80) {                 /* the snow, ready since the last frame: as much as there's room for */
         u16 from = n > FIRST_FLAKE ? n : FIRST_FLAKE;
@@ -477,12 +485,13 @@ static u16 blend(u16 a, u16 b, u16 n) {
     for (u16 k = 1; k < 13; k += 4) { s16 x = a >> k & 7, y = b >> k & 7; o |= (x + (s16)((muls(y - x, n) * 17 + 128) >> 8)) << k; }
     return o;
 }
+#define prop_fade ((u16 (*)[6])flake_scale)     /* there's no snow where there are boxes */
 static u16 rival_pals[2][16][12], banner_pals[16][5];            /* at each step of the fog */
 extern u32 fog_table[], fog_where[];
 extern u8 hint_fog[];
 void fog_ready(void);
 
-static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
+static __attribute__((noinline)) void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
     static u16 mode, look;
     const Frame *w = (const Frame *)WORDRAM;
     static Info info; const Info *f = &info;
@@ -496,14 +505,14 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
     VCTRL32 = CRAM(0); for (u16 i = 0; i < 32; i++) VDATA = course_pals[sel_course][i];
     u16 rival = sel_car == NCARS - 1 ? 0 : sel_car + 1, other = rival == NCARS - 1 ? 0 : rival + 1;
     look = 0;
-    u16 fog = roof == WEATHER, fog_is = course_pals[sel_course][31], rival_mist = 0, banner_mist = 99;
-    falling = fog;
+    u16 fog = roof >= WEATHER, fog_is = course_pals[sel_course][31], rival_mist = 0, banner_mist = 99, prop_mist = 99;
+    falling = roof == WEATHER;
     for (u16 l = 0; l < (fog ? 16 : 1); l++) {
         for (u16 i = 0; i < 12; i++) { rival_pals[0][l][i] = blend(car_pals[rival][i + 2], fog_is, l); rival_pals[1][l][i] = blend(car_pals[other][i + 2], fog_is, l); }
         for (u16 i = 0; i < 5; i++) banner_pals[l][i] = blend(i == 0 ? 0 : i == 3 ? 0xEEE : i == 4 ? 0xAAA : car_pals[sel_car][i + 11], fog_is, l);
     }
     if (fog) {
-        flakes_setup(); flake_tile = ROOF_TILE + 1;
+        if (falling) { flakes_setup(); flake_tile = ROOF_TILE + 1; }
         for (u16 i = 0; i < FOG_LINES; i++) fog_where[i] = CRAM((i & 7) * 4);
         VCTRL32 = CRAM(34); for (u16 i = 1; i < 16; i++) VDATA = i == 10 ? course_pals[sel_course][30] : i == 11 ? course_pals[sel_course][29] : fog_is;
     }
@@ -515,6 +524,17 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
     if (by_road) {
         VCTRL32 = CRAM(32 + 20); for (u16 i = 0; i < 6; i++) VDATA = prop_pal[i];
         put(VRAM((u32)(PROP_TILE + 2 * PROP_TILES) * 32), 14);
+        if (fog) {                                  /* each size of tyre in the colours it has at that distance; and the box's, for each step of the fog */
+            u32 len; const u16 *p = (const u16 *)blob(14, &len);
+            VCTRL32 = VRAM((u32)(PROP_TILE + 2 * PROP_TILES) * 32);
+            for (u16 k = 0; k < 10; k++) for (u16 i = mulu((tyre_size[k] >> 2) + 1, ((tyre_size[k] & 3) + 1) * 16); i; i--) {
+                u16 v = *p++, o = 0;
+                for (u16 j = 0; j < 4; j++, v <<= 4) o = o << 4 | (v >> 12 ? tyre_fog[k][(v >> 12) - 10] : 0);
+                VDATA = o;
+            }
+            VCTRL32 = CRAM(32 + 4); for (u16 i = 0; i < 6; i++) VDATA = tyre_fog_pal[i];
+            for (u16 l = 0; l < 16; l++) for (u16 i = 0; i < 6; i++) prop_fade[l][i] = blend(prop_pal[i], fog_is, l);
+        }
         bits.cols = bits.tyres = 0;
     }
     if (kind == CMD_SPLIT) {
@@ -543,7 +563,8 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
                 look = info.look; rival_mist = info.mist[0]; const u32 *p = (const u32 *)rival_pals[look][rival_mist];
                 VCTRL32 = CRAM(96 + 4); for (u16 i = 0; i < 6; i++) VDATA32 = *p++;
             }
-            if (fog && info.mist[1] != banner_mist) {
+            if (fog && info.mist[1] != banner_mist && (!by_road || info.banner.cols || info.banner.post[0].wide || info.banner.post[1].wide)) {
+                prop_mist = 99;
                 banner_mist = info.mist[1]; const u16 *p = banner_pals[banner_mist];
                 VCTRL32 = CRAM(34); VDATA = *p++;
                 VCTRL32 = CRAM(32 + 24); for (u16 i = 0; i < 4; i++) VDATA = *p++;
@@ -560,6 +581,10 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
             if (info.banner.fresh) picture(WORDRAM + 0x7000, banner_tile * 32, info.banner.cols * 48);
             if (by_road) {
                 copy_longs(&bits, &w->b, sizeof bits / 4);
+                if (fog && bits.cols && bits.mist != prop_mist) {
+                    prop_mist = bits.mist; banner_mist = 99; const u32 *p = (const u32 *)prop_fade[prop_mist];
+                    VCTRL32 = CRAM(32 + 20); VDATA32 = *p++; VDATA32 = *p++; VDATA32 = *p;
+                }
                 if (bits.copy) picture(WORDRAM + PROPBUF + bits.from * 32, (PROP_TILE + (bits.to ? PROP_TILES : 0) + bits.from) * 32, bits.copy * 16);
             }
             if (info.big != big_now) big_letters(info.big);
@@ -602,7 +627,7 @@ static void race(u16 kind) {        /* kind: 0, CMD_SPLIT or CMD_SHOW */
         VCTRL = 0x8014;
         __asm__ volatile("nop\n nop\n nop");
         HVEC = (u16)(u32)hint_top;
-        if (fog && moved) { flakes(f, moved); moved = 0; }       /* for the next frame, while this one's being shown */
+        if (falling && moved) { flakes(f, moved); moved = 0; }       /* for the next frame, while this one's being shown */
     }
 }
 
@@ -624,7 +649,7 @@ static u16 copy_limit(u16 line, u32 src) {
         if (v > 15 && v < 202) return words - 64;
     }
 }
-static void copy_test(void) {
+static SMALL void copy_test(void) {
     static const struct { const char *name; u16 line; u32 src; } t[4] = {
         { "WORK RAM  FROM LINE 224", 224, 0xFF1000 }, { "WORD RAM  FROM LINE 224", 224, 0x210000 },
         { "WORK RAM  FROM LINE 208", 208, 0xFF1000 }, { "WORD RAM  FROM LINE 208", 208, 0x210000 } };
@@ -674,7 +699,7 @@ static u16 tests(void) {
     }
 }
 
-int main(void) {
+__attribute__((optimize("Os"))) int main(void) {
     setup(); grab_pals();
     idle_wait(); idle_max = idle_wait();            /* a whole frame with nothing to do */
     for (;;) {

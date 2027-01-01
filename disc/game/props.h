@@ -26,6 +26,7 @@ static u16 see_prop(const Prop *p, Shot *to, s16 *foot_x, s16 *foot_y, s16 ahead
     s16 dx = p->x - cam_x, dz = p->z - cam_z, h = height[p->seg];
     s16 x = (muls(dx, view_c) - muls(dz, view_s)) >> 14, z = (muls(dx, view_s) + muls(dz, view_c)) >> 14;
     if (z < PROP_NEAR) return 0;
+    if (fogged && mist(divu((u32)FOCAL * 128 * 256, z)) == 15) return 0;      /* lost in the fog */
     u16 turn = p->head - yaw;
     s16 s = sn(turn), c = cs(turn), fx = muls(k->l, s) >> 14, fz = muls(k->l, c) >> 14, wx = muls(k->w, c) >> 14, wz = -(muls(k->w, s) >> 14);
     /* corners in order round it, so a side faces us when its first corner is on the left: the near end, the right, the far end, the left */
@@ -64,7 +65,7 @@ static __attribute__((noinline)) void place_prop(void) {
     prop_age++;
     Shot now;
     s16 x, y; u16 found = 0;
-    if (val[T_BITS] & 1 && !inf.banner.cols) {
+    if (val[T_BITS] & 1 && !inf.banner.cols && !(fogged && (inf.banner.post[0].wide || inf.banner.post[1].wide))) {          /* in fog they share the banner's colours too */
         u16 i = FIRST_OF(0);
         for (const Prop *p = &by_road->prop[i]; i < by_road->props; i++, p++) {
             s16 away = p->seg - seg;
@@ -89,6 +90,7 @@ static __attribute__((noinline)) void place_prop(void) {
     if (!shown.what) return;
     bits.x = x + shown.x0; bits.y = y + shown.y0; bits.cols = shown.cols; bits.rows = shown.rows; bits.set = shown.set;
     if (bits.y < VIEW_TOP) bits.y = VIEW_TOP;
+    if (fogged) bits.mist = mist(divu((u32)FOCAL * 128 * 256, prop_z));
     bits.rank = (CAM_BACK * 128 < prop_z) + (inf.car[1].show && rival_z < prop_z);
 }
 
@@ -211,7 +213,8 @@ static __attribute__((noinline)) void place_tyres(void) {
     u16 n = 0, most = inf.banner.cols ? 8 : MOST_TYRES;
     s16 first = CAM_BACK * 128, second = 32767;
     if (inf.car[1].show) { second = rival_z; if (inf.car[1].over) { second = first; first = rival_z; } }
-    u16 cut0 = 0, cut1 = 0;
+    u16 cut0 = 0, cut1 = 0, cut2 = 0, mixed = 0;
+    s16 third = bits.cols ? prop_z : 0, far_z = 0, zs[MOST_TYRES], least = fogged ? hi(muls(fog_at[15], TYRE_TALL) << 5) : 0;       /* least: how tall one is where the fog's solid */
     if (val[T_BITS] & 2) {
         const s16 vs = view_s, vc = view_c, x0 = cam_x, z0 = cam_z, up = eye;
         /* crests: as hidden() in banner.h, but one walk does for all the rows */
@@ -236,7 +239,7 @@ static __attribute__((noinline)) void place_tyres(void) {
                 s16 x = a.x, y = a.y, tall = a.tall, z = a.z;
                 s16 dx = hi(muls(b.x - x, 21845)), dy = hi(muls(b.y - y, 21845)), dt = hi(muls(b.tall - tall, 21845)), dz = hi(muls(b.z - z, 21845));
                 hid <<= 5;
-                if (hid > tall && hid > b.tall) goto next;
+                if ((hid > tall && hid > b.tall) || b.tall < least) goto next;
                 if ((x < -172 * 16 && b.x < -172 * 16) || (x > 172 * 16 && b.x > 172 * 16)) goto next;
                 typeof(&bits.tyre[0]) o = &bits.tyre[n];
                 for (u16 k = 3; k; k--, x += dx, y += dy, tall += dt, z += dz) {
@@ -244,9 +247,11 @@ static __attribute__((noinline)) void place_tyres(void) {
                     if (n == most) goto full;
                     u16 size_ = (tall + 8) >> 4;
                     o->y = y >> 4; o->size = tyre_for[size_ > 31 ? 31 : size_]; o->x = 160 + (x >> 4);
+                    zs[n] = z; if (z < far_z) mixed = 1; far_z = z;
                     o++; n++;
                     if (z < first) cut0 = n;
                     if (z < second) cut1 = n;
+                    if (z < third) cut2 = n;
                 }
             }
         next:
@@ -254,6 +259,15 @@ static __attribute__((noinline)) void place_tyres(void) {
         }
     }
 full:
-    bits.tyres = n;
+    if (mixed) {                                                 /* further round the course isn't always further away: nearest first */
+        for (u16 i = 1; i < n; i++) {
+            typeof(bits.tyre[0]) t = bits.tyre[i]; s16 z = zs[i]; u16 k = i;
+            for (; k && zs[k - 1] > z; k--) { bits.tyre[k] = bits.tyre[k - 1]; zs[k] = zs[k - 1]; }
+            bits.tyre[k] = t; zs[k] = z;
+        }
+        cut0 = cut1 = cut2 = 0;
+        for (u16 i = 0; i < n; i++) { if (zs[i] < first) cut0 = i + 1; if (zs[i] < second) cut1 = i + 1; if (zs[i] < third) cut2 = i + 1; }
+    }
+    bits.tyres = n; bits.at = cut2;
     bits.cut[0] = cut0; bits.cut[1] = inf.car[1].show ? cut1 : n;
 }

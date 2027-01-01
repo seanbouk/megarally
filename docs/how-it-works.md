@@ -61,14 +61,17 @@ work starts at the vblank interrupt (line 224), not at line 208.
 - **Not checked on hardware:** by the instruction timings the colour writes land a little way into the next line, and a real console draws a dot where that happens. Look for specks near the left edge.
 - Art: `art/weather.png`. Backdrop colours 13-15, per course (`SHADES`, or the last three columns of `art/course-colours.png`): a far flake, a flake, the fog.
 
-## Beside the road (FLAT RING and CRESTS)
-What there is and where it stands: `tools/trackside.py`. BITS turns it on and off while driving: 0 nothing, 1 boxes and boards, 2 tyres, 3 both. One player only, and not with a canopy, weather or a tilted road, which use the same
-video memory or colours. Colours: 10-15 of the backdrop's palette.
+## Beside the road (FLAT RING, CRESTS and CHANGING)
+What there is and where it stands: `tools/trackside.py`. BITS turns it on and off while driving: 0 nothing, 1 boxes and boards, 2 tyres, 3 both. One player only, and not with a canopy, snow, rain or a tilted road, which use the same
+video memory or colours. Fog alone is fine (`FOG_ONLY`). Colours: 10-15 of the backdrop's palette.
 - **Boxes and boards** (`props.h`): the graphics chip draws the nearest one, up to three sides. A board is a box with no length. Walls are strips between two upright edges (in two halves if one end's much nearer); the roof goes line by line, as
   each line of it is all at one distance. Only one at a time, so they're at least 20 pieces apart, and not within 30 pieces before the line: the banner has the same buffer.
 - **Its picture** is at most 120 tiles (96x80 pixels, say), in bands four tiles high so that sprites can be 32 wide. It's copied 60 tiles a frame into one of two sets in video memory and shown when it's all there. Between pictures the last one moves with the road.
   If it's bigger than that, the side leaving the screen is lost. Further from the road it can be bigger, as it's off the screen sooner: 2.5m high at 8m from the middle, 3.5m at 10.5m, a 5.5m sign at 12m all fit.
 - **Tyres** are sprites at ten ready-made sizes, 15 on a bend. Each 4m row has three, evenly spaced between its ends. The sub CPU says where (`place_tyres`), nearest first, and how many are in front of each car.
+- **Order:** everything goes by distance from us: cars, stacks, and the box's place among the stacks (`at`). The course gives the order; it's sorted only if that isn't nearest first.
+- **In fog:** the box has a palette for each of 16 steps (`prop_fade`), picked by distance. A stack's size says how far off it is, so each size is recoloured once, when the course loads (`in_fog` in `trackside.py`). The fog is one tile, so the far road's
+  dithered tiles go where the backdrop's were, and `load_road` puts those back afterwards. CHANGING's road takes longer, so its bends get 9 stacks, not 15.
 - **Hitting them** (`solid.h`): boxes and boards bounce the car, and a hard hit along one is a flat spin. Tyres are soft. `tools/drive_test.sh` part 9 drives into all of them.
 - **Cost:** in design.md. It comes out of how often the cars are redrawn (`afford`), not the frame rate.
 
@@ -168,8 +171,8 @@ video memory or colours. Colours: 10-15 of the backdrop's palette.
   saves; the grid says if it can't save. Races where the autopilot was on aren't kept. Change `SAVE_VERSION`
   (`shared.h`) when old times stop meaning anything. In the emulator they're in `build/Genesis Plus GX/scd_E.brm`,
   written when RetroArch closes. Headless runs start with none, unless `--save FOLDER` is given.
-- `throw_dirt` drops a puff at a wheel whenever enough slipping has added up; `place_puffs` puts them on screen.
-  Bits nearer than the car are drawn over it.
+- `throw_dirt`: dust comes from the driven wheels (`drives`) that we can see (`wheels_seen`, three at most), by how hard the tyres push: speeding up, slowing down or turning. A landing or a knock puffs from every wheel in sight.
+  It's kept in pixels from the car, with the ground's movement worked out once for each car (`ground_by`); full 3D for every puff took 1.5ms a frame more. Rivals have thinner dust (`its_dust`), from smaller pictures past 25m.
 - The numbers are `val` in `sub.c`: TURN, BODY, GRIP, KEEP, PUSH, GRAV, NOSE. They can be changed live (X, Y, Z).
   One car for now: all three on the grid drive the same.
 - Handling always runs in fixed steps of 1/50 second. If the picture takes two frames, it takes two steps

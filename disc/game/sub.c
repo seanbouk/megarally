@@ -172,8 +172,8 @@ static u16 mist(u16 scale);
 static __attribute__((noinline)) void start(u16 cmd) {
     co = &courses[(cmd >> 4) & 15]; car = cmd & 15; this_car(); boost = 0;
     const Seg *s = co->seg;
-    fogged = co->roof == WEATHER && !(cmd & (CMD_SPLIT | CMD_SHOW));
-    if (co->roof == WEATHER) { val[T_FALL] = weathers[(cmd >> 4) & 15][0]; val[T_FOG] = weathers[(cmd >> 4) & 15][1]; }
+    fogged = co->roof >= WEATHER && !(cmd & (CMD_SPLIT | CMD_SHOW));
+    if (co->roof >= WEATHER) { val[T_FALL] = weathers[(cmd >> 4) & 15][0]; val[T_FOG] = weathers[(cmd >> 4) & 15][1]; }
     set_weather();
     by_road = cmd & (CMD_SPLIT | CMD_SHOW) || !beside[(cmd >> 4) & 15].solids ? 0 : &beside[(cmd >> 4) & 15];
     if (by_road) find_firsts();
@@ -278,28 +278,70 @@ static void springs(s16 push) {
     if (hang < -20) { hang = -20; hang_v = 0; }
 }
 
-/* ---- dirt thrown up by the wheels, and left behind where it was thrown: its trail shows where the car
-   is really going. How much there is shows how loose the grip is. */
-typedef struct { s16 x, z, y; u8 age, kind; } Puff;              /* 1/128 m; age: steps, PUFF_LIFE when gone */
-#define PUFF_LIFE 16
-static Puff puffs[2][PUFFS];
-static ME u16 puff_at, puff_wheel, dirt, leaves;                 /* leaves: how many of the next bits are knocked off trees */
-static u16 road_is;              /* the surface under the car being moved */
+static s16 view_s, view_c, eye, hor;
+/* ---- dirt thrown up by the wheels. Only the driven ones, and only those we can see: never more than three, as the car hides the
+   one furthest from us, or two if it's square on. How much goes by how hard the tyres are pushing: speeding up, slowing down or turning.
+   Dust never gets far from its car, so it's kept in pixels from the car's place on screen. How fast the ground goes by there is worked out once, and the rest is adding up. */
+typedef struct { s16 x, y, vx, vy; u8 age, kind; } Puff;         /* 1/16 pixel from the ground under the car, and a step; age: steps, PUFF_LIFE when gone */
+typedef struct { s16 wide, deep, x, y; } Ground;                 /* where a car is: pixels a metre across the screen and down it, 8.8; how fast the ground goes by, 1/16 pixel a step */
+#define PUFF_LIFE 10
+#define PUFF_EACH 440          /* this much push, 1/65536 m per step, adds up to one */
+#define REAR 3                 /* wheels, as bits: rear left and right, front left and right */
+#define FRONT 12
+static const u8 drives[NCARS] = { REAR, REAR | FRONT, REAR | FRONT, REAR, REAR, REAR, REAR, REAR | FRONT, FRONT };
+static Puff puffs[2][PUFFS];   /* two players', or ours and the rival's */
+typedef struct { u16 at, wheel; } Dust;
+static ME Dust dust;
+static Dust its_dust;
+static ME u16 dirt, leaves;    /* leaves: how many of the next bits are knocked off trees */
+static u16 road_is;            /* the surface under the car being moved */
 static u16 player(void);
-static void clear_puffs(void) { for (u16 i = 0; i < PUFFS; i++) puffs[player()][i].age = PUFF_LIFE; }
-static void throw_dirt(u16 amount, u16 off) {                    /* off: bit 0 left wheels on the grass, bit 1 right */
-    Puff *p = puffs[player()];
-    for (u16 i = 0; i < PUFFS; i++) if (p[i].age < PUFF_LIFE) p[i].age++;
-    dirt += amount > 110 ? 110 : amount;
-    if (splash) { splash--; dirt = 220; }
-    if (dirt < 220) return;                                      /* one every second step at the very most */
-    dirt -= 220;
-    u16 w = puff_wheel++ & 3, right = w == 1 || w == 2;          /* corner to corner */
-    p += puff_at; puff_at = (puff_at + 1) & (PUFFS - 1);
-    s16 sh = sn(heading), ch = cs(heading), a = right ? body->track : -body->track, b = body->axle[w & 1];
-    p->x = (px >> 5) + ((muls(ch, a) + muls(sh, b)) >> 14);
-    p->z = (pz >> 5) + ((muls(ch, b) - muls(sh, a)) >> 14);
-    p->y = ground; p->age = 0; p->kind = leaves ? leaves--, 1 : off >> right & 1 ? 1 : road_is == TARMAC ? 2 : 0;       /* off tarmac it's smoke */
+static void no_puffs(u16 c) { for (u16 i = 0; i < PUFFS; i++) puffs[c][i].age = PUFF_LIFE; }
+static void clear_puffs(void) { no_puffs(player()); }
+static void move_puffs(u16 c, const Ground *g) {                 /* thrown along with the car at first, but it soon hangs in the air */
+    Puff *p = puffs[c];
+    const s16 gx = g->x, gy = g->y + (g->y >> 2);                /* it speeds up as it gets nearer us */
+    for (u16 i = PUFFS; i; i--, p++) if (p->age < PUFF_LIFE) {
+        s16 x = p->vx, y = p->vy;
+        p->age++; p->x += x; p->y += y; p->vx = x + ((s16)(gx - x) >> 2); p->vy = y + ((s16)(gy - y) >> 2);
+    }
+}
+static void ground_by(Ground *g, s16 go_x, s16 go_z) {           /* go: the car's speed, 1/4096 m per step */
+    g->x = -hi(muls(hi((muls(go_x, view_c) - muls(go_z, view_s)) << 2), g->wide));
+    g->y = hi(muls(hi((muls(go_x, view_s) + muls(go_z, view_c)) << 2), g->deep));
+}
+static u16 wheels_seen(u16 turned) {                             /* turned: from facing away from us, right positive */
+    s16 s = sn(turned);
+    return (cs(turned) > 0 ? REAR : FRONT) | (s > 2600 ? 10 : s < -2600 ? 5 : 0);       /* pointing right, it shows us its right side */
+}
+static void puff_from(u16 c, Dust *d, u16 wheel, const Model *m, u16 turned, const Ground *g, u16 kind) {
+    Puff *p = &puffs[c][d->at]; if (++d->at == PUFFS) d->at = 0;
+    s16 s_ = sn(turned), c_ = cs(turned), a = wheel & 1 ? m->track : -m->track, b = m->axle[wheel >> 1];
+    p->x = hi(muls(hi((muls(c_, a) + muls(s_, b)) << 2), g->wide) << 5);
+    p->y = -hi(muls(hi((muls(c_, b) - muls(s_, a)) << 2), g->deep) << 5);
+    p->vx = (g->x >> 1) + (p->x >> 4); p->vy = g->y >> 1;        /* half as fast as the car, and a bit outwards */
+    p->age = 0; p->kind = kind;
+}
+static void one_puff(u16 wheel, u16 off, const Ground *g) {      /* off tarmac it's smoke */
+    puff_from(player(), &dust, wheel, body, heading - yaw, g, leaves ? leaves--, 1 : off >> (wheel & 1) & 1 ? 1 : road_is == TARMAC ? 2 : 0);
+}
+static void throw_dirt(u16 amount, u16 off, u16 all) {           /* off: bit 0 left wheels on the grass, bit 1 right; all: not just the driven wheels */
+    u16 seen = wheels_seen(heading - yaw);
+    Ground g = { FOCAL * 256 / CAM_BACK, hi(muls(eye - ground, FOCAL * 256 / CAM_BACK) << 5), 0, 0 };
+    ground_by(&g, vx >> 4, vz >> 4);
+    move_puffs(player(), &g);
+    if (splash) {                                                /* a landing or a knock: every wheel at once */
+        for (u16 w = 0; w < 4; w++) if (seen >> w & 1) one_puff(w, off, &g);
+        splash = splash > 3 ? splash - 3 : 0;
+        return;
+    }
+    dirt += amount > PUFF_EACH ? PUFF_EACH : amount;             /* one a step at the very most */
+    if (dirt < PUFF_EACH) return;
+    dirt -= PUFF_EACH;
+    if (!all) seen &= drives[car];
+    if (!seen) return;
+    do dust.wheel = (dust.wheel + 1) & 3; while (!(seen >> dust.wheel & 1));
+    one_puff(dust.wheel, off, &g);
 }
 
 /* ---- the trees at the sides of a course with a canopy. They're solid a little way in from their edge, so the car's side
@@ -445,9 +487,9 @@ static __attribute__((noinline)) void step(u16 pad) {
     } else if (!rolling) heading += turning;
 
     s16 push = 0;                                                /* what the body leans against */
-    if (rolling) { tumble(); churn = 110; }
+    if (rolling) { tumble(); churn = 260; }
     else if (spinning) {                                         /* all four wheels sliding, whichever way they point */
-        if (!flying) { vx -= vx >> 7; vz -= vz >> 7; churn = 110; }
+        if (!flying) { vx -= vx >> 7; vz -= vz >> 7; churn = 330; }
         speed = sp;
     }
     else if (!flying) {                                          /* in the air nothing changes where it's going */
@@ -500,15 +542,11 @@ static __attribute__((noinline)) void step(u16 pad) {
             if (sp < 600) l -= l > 60 ? 60 : l < -60 ? -60 : l;         /* or it creeps sideways for ever on grass */
             if (sp < 60) f = l = 0;
         }
-        /* how much the wheels are churning up: sliding, spinning from low speed, locked, or just rolling */
-        churn = (side >> 4) + (sp >> 7);
-        if (go && sp < 900) churn += (900 - sp) >> 3;
-        if (hand && sp > 300) churn += 40;
-        if (stop && sp > 300) churn += 25;
-        if (is == TARMAC && !sides) churn = churn > 36 ? churn - 36 : 0;       /* it only smokes when it's working hard */
-        if (sides) churn += sp >> 6;
         speed = f >> 4;
         push = f - ((s32)was << 4);
+        churn = size(push) + size(bite);
+        u16 held_ = is == TARMAC && !sides ? 260 : 70;           /* the tyres hold this much without slipping: it only smokes when it's working hard */
+        churn = churn > held_ ? churn - held_ : 0;
         ls = l >> 4;
         vx = (muls(speed, sh) + muls(ls, ch)) >> 10;
         vz = (muls(speed, ch) - muls(ls, sh)) >> 10;
@@ -579,7 +617,7 @@ static __attribute__((noinline)) void step(u16 pad) {
     if (swing < -VIEW_LIMIT) yaw = run - VIEW_LIMIT;
     spin += speed * 8;                                           /* a turn every 2.07m */
     springs(push);
-    throw_dirt(churn, off);
+    throw_dirt(churn, off, rolling || spinning);
     cam_y += ((s16)(high >> 9) - cam_y) >> 2;                    /* with the car, so it's the road that drops away in a jump */
     if (!finished && !waiting) { race++; laptime++; }
 }
@@ -623,7 +661,6 @@ static void odd_line(s16 hx, s16 w, s16 side, s16 *row, s16 *scroll) {
 }
 
 /* the camera, worked out before the road so the cars can use it too */
-static s16 view_s, view_c, eye, hor;
 static s32 cam_x, cam_z;
 static __attribute__((noinline)) void view(void) {
     view_s = sn(yaw); view_c = cs(yaw);
@@ -787,6 +824,7 @@ void cars_when_ready(void) {
    in three parts, over up to three frames when it's tight; until one is finished the car moves with its old one. */
 #define BUDGET 560             /* 1/651 of a frame */
 #define SPIN_BUDGET 635
+#define NO_TIME 610
 #define SHADE_TICKS 23
 #define TILT_TICKS 180         /* the tilt tables and the longer road, which start suddenly */
 static u8 half[2], late[2];    /* half: how many of its parts are done; late: frames since its shadow was drawn */
@@ -808,12 +846,13 @@ static void afford(const Info *f) {
     u16 tilted = bank_now && tilt_set(), any = 0;
     u16 spent = ((STOPWATCH - mark) & 0xFFF) + f->ticks_road + (tilted && f->ticks_tilt < TILT_TICKS ? TILT_TICKS : f->ticks_tilt);
     /* how much the main CPU can still copy: a car is 2KB, a shadow 1KB. Any more and it's not ready when the picture starts */
-    s16 room = tilted ? 3100 : 6144;
+    s16 room = tilted ? 3100 : 5600;
     if (new_big) room -= 768;
+    room -= (f->puffs[0] + f->puffs[1]) * 48;                     /* each takes the main CPU as long as copying this much */
     if (fogged) room -= 768;                                     /* the colours and the snow */
     if (f->banner.cols) { room -= 384; spent += 24; }             /* its sprites take time as well; and some to spare */
     if (f->banner.fresh) { spent += board_ticks; room -= f->banner.cols * 96; }
-    if (by_road) { room -= bits.copy * 32 + 200 + bits.tyres * 96 + (bits.cols ? 500 : 0); if (prop_fresh) { spent += prop_ticks; any = 1; } }         /* a car can wait: there won't be another for a frame or two */
+    if (by_road) { room -= bits.copy * 32 + 500 + bits.tyres * 96 + (bits.cols ? 600 : 0); if (prop_fresh) { spent += prop_ticks; any = 1; } }         /* a car can wait: there won't be another for a frame or two */
     parts[0] = parts[1] = shades = done = 0;
     for (u16 i = 0; i < 2; i++) if (!(draw_these >> i & 1)) half[i] = late[i] = 0;
     /* A flat spin needs a new picture every second frame, or it looks broken against a road that's moving smoothly. If two thirds of one fits in
@@ -830,6 +869,7 @@ static void afford(const Info *f) {
         if (rival_now && !has_car && slow) { parts[1] = 7; done |= 2; shades |= 2; half[1] = 0; }
         goto drawn;
     }
+    static u16 starved;
     u16 ours = stale(0), its = stale(1);                         /* finish what's started, unless we're turning quickly; then the one that looks most out of date */
     u16 c = half[0] ? 0 : half[1] && ours < 100 ? 1 : its > ours;
     for (u16 tries = 0; tries < 2; tries++, c ^= 1) {
@@ -837,6 +877,9 @@ static void afford(const Info *f) {
         while (!(done >> c & 1)) {
             u16 cost = part_ticks[c][half[c]];
             if (any && spent + cost > BUDGET) goto shadows;
+            /* One late frame has to move everything twice in the next, which makes that late too, and so on. So when there's no time at all the cars wait, but not for long */
+            if (!any && spent + cost > NO_TIME && starved < 4) { starved++; goto shadows; }
+            starved = 0;
             if (half[c] == 2) { if (room < 2048) goto shadows; room -= 2048; }
             any = 1; spent += cost; parts[c] |= 1 << half[c];
             if (!half[c]) waited[c] = 0;
@@ -892,25 +935,28 @@ static void my_car(u16 b, s16 x) {
 void trace_wall(void *t, s32 *p, u16 n), trace_top(void *t, s32 *p, u16 n);
 #include "props.h"
 
-/* where the dirt is on screen */
-static void place_puffs(u16 b, s16 middle, s16 across) {         /* across: half the width it can be seen in */
-    static const u8 up[PUFF_LIFE] = { 2, 4, 6, 7, 8, 9, 9, 9, 9, 8, 7, 6, 5, 3, 2, 1 };         /* pixels */
-    Puff *p = puffs[b];
-    u16 first = 0, last = 0;
-    for (u16 i = 0; i < PUFFS; i++, p++) {
-        if (p->age >= PUFF_LIFE) continue;
-        s16 dx = p->x - (s16)cam_x, dz = p->z - (s16)cam_z, z = (muls(dx, view_s) + muls(dz, view_c)) >> 14;
-        if (z < 640) continue;
-        s16 sc = divu((u32)FOCAL * 128 * 256, z), x = muls((muls(dx, view_c) - muls(dz, view_s)) >> 14, sc) >> 15;
-        s16 y = ((hor + (s16)(muls(eye - p->y, sc) >> 11)) >> 4) - up[p->age] - 8;
-        if (x < 8 - across || x > across - 8 || y > VIEW_END || y < VIEW_TOP) continue;
-        if (!split_on && inf.tilt_now) y += muls(inf.tilt_now, x) >> 7;      /* leaning with the view: 1/16 pixel a column of 16 */
-        u16 at = last++;
-        if (z < CAM_BACK * 128) { if (at != first) inf.puff[b][at] = inf.puff[b][first]; at = first++; }
-        inf.puff[b][at].x = middle + x - 8; inf.puff[b][at].y = y;
-        inf.puff[b][at].tile = p->kind * 16 + (p->age >> 2) * 4;
+/* where the dirt is on screen. l, r: the part it can be seen in */
+static __attribute__((noinline)) void place_puffs(u16 b, u16 small, s16 l, s16 r) {
+    static const u8 up[PUFF_LIFE] = { 0, 0, 1, 1, 2, 2, 3, 3, 3, 3 }, look[PUFF_LIFE] = { 0, 0, 1, 1, 1, 2, 2, 2, 3, 3 };         /* pixels; which picture */
+    const Puff *p = puffs[b];
+    const s16 tilt_ = split_on ? 0 : inf.tilt_now, front = (CANOPY && !split_on ? 0 : 0x8000) + (small ? PUFF_SMALL : 0);
+    const s16 mx = inf.car[b].x + 32 + 128 - (small ? 4 : 8), my_ = inf.car[b].shade_y + 16 + 128 - 6;
+    const u16 size_ = small ? 0 : 4 << 8;
+    typeof(&inf.puff[0][0]) o = inf.puff[b];
+    l += 128; r += 128 - 16;
+    for (u16 i = PUFFS; i; i--, p++) {
+        u16 age = p->age;
+        if (age >= PUFF_LIFE) continue;
+        s16 x = mx + (p->x >> 4), y = my_ + (p->y >> 4);
+        if (x < l || x > r) continue;
+        y -= small ? up[age] >> 1 : up[age];
+        if (y > VIEW_END - 8 + 128 || y < VIEW_TOP + 128) continue;
+        if (tilt_) y += muls(tilt_, x - 288 + 8) >> 7;           /* leaning with the view: 1/16 pixel a column of 16 */
+        o->y = y; o->x = x; o->size = size_;
+        o->tile = front + (small ? p->kind * 4 + look[age] : p->kind * 8 + look[age] * 2);
+        o++;
     }
-    inf.puffs[b] = last; inf.near[b] = first;
+    inf.puffs[b] = o - inf.puff[b];
 }
 
 /* ---- the turntable: no road, just cars to turn over */
@@ -989,7 +1035,7 @@ int main(void) {
             start(cmd); lap_started = 0; robot = 0; line_up(); waiting = 3 * COUNT + 25; f->big = 0; inf.place = 0; inf.car[0].tall = inf.car[1].tall = 8; inf.car[0].over = inf.car[1].over = 0;
             inf.car[0].show = inf.car[1].show = 0; inf.banner.cols = inf.banner.fresh = inf.banner.post[0].wide = inf.banner.post[1].wide = 0;
             props_start();
-            inf.puffs[0] = inf.puffs[1] = inf.near[0] = inf.near[1] = 0;
+            inf.puffs[0] = inf.puffs[1] = 0;
             if (split_on) {
                 swap(); start(cmd); lap_started = 0; robot = 1;
                 car = next_car(car); this_car();
@@ -1032,10 +1078,11 @@ int main(void) {
         if (!show) {
             view();
             my_car(split_on ? who : 0, split_on ? 80 + who * 160 : 160);
-            place_puffs(player(), split_on ? 80 + who * 160 : 160, split_on ? 80 : 160);
+            place_puffs(player(), 0, split_on ? who * 160 : 0, split_on ? 160 + who * 160 : 320);
             place_banner();
-            if (!split_on) { if (racing) show_rival(); else inf.car[1].show = 0; }
-            if (by_road) { u16 t = STOPWATCH; place_prop(); bits.took[0] = (STOPWATCH - t) & 0xFFF; t = STOPWATCH; place_tyres(); bits.took[1] = (STOPWATCH - t) & 0xFFF; }
+            if (!split_on) { if (racing) show_rival(); else inf.car[1].show = 0;
+                if (inf.car[1].show && inf.car[1].tall == 8 && rival_z < 60 * 128) place_puffs(1, rival_z > 25 * 128, 0, 320); else inf.puffs[1] = 0; }
+            if (by_road) { place_prop(); place_tyres(); }
         }
         if (!split_on && !show) afford(f);
         else { shades = done = draw_these; for (u16 i = 0; i < 2; i++) parts[i] = draw_these >> i & 1 ? 7 : 0; }
