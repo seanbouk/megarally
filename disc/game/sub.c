@@ -964,29 +964,6 @@ static __attribute__((noinline)) void place_puffs(u16 b, u16 small, s16 l, s16 r
     inf.puffs[b] = o - inf.puff[b];
 }
 
-/* A car's lamps, which are never dimmed: sprites ahead of its dust. Tail lights if that's the end we see. Our headlights have a glare round them,
-   which is behind the car (the video chip brightens the road with it, but a sprite can't brighten another: it would make a hole in it) */
-static __attribute__((noinline)) void lamps(u16 b) {
-    const Pose *p = &pose[b];
-    const Model *m = &models[p->model];
-    s16 s_ = sn(p->yaw), c_ = cs(p->yaw), sz = p->size;
-    if (size(c_) < 2500 || (!b && rolling)) return;              /* nearly side on, or on its roof */
-    u16 tail = c_ > 0, big = sz > 9 * 256, look = tail ? b ? 36 + big : 38 : 40 + big, wide = tail && !b, n = inf.puffs[b];
-    s16 z = tail ? -m->half_l : m->half_l, a = m->half_w - 28;
-    c_ = hi(muls(c_, sz) << 2); s_ = hi(muls(s_, sz) << 2);      /* 8.8 pixels a metre */
-    s16 ox = muls(c_, a) >> 15, oy = hi(muls(hi(muls(s_, a) << 1), sn(p->cam)) << 2), mx = muls(s_, z) >> 15;      /* the cars are seen from above, so what's nearer is lower */
-    s16 my_ = -hi(muls(muls(c_, z) >> 15, sn(p->cam)) << 2) - (s16)(muls(hi(muls(sn(p->pitch + p->dive), z) << 2), sz) >> 15) - (s16)(muls(22, sz) >> 15);
-    mx += inf.car[b].x + 32 + 128; my_ += inf.car[b].y + 32 + 128;
-    typeof(&inf.puff[0][0]) o = inf.puff[b];
-    for (u16 i = n; i; i--) o[i + 1] = o[i - 1];
-    for (u16 k = 0; k < 2; k++, ox = -ox, oy = -oy, o++) {
-        o->x = mx + ox - (wide ? 8 : 4); o->y = my_ + oy - 4;
-        o->size = wide ? 4 << 8 : 0; o->tile = 0xE000 + look;
-        if (!tail && !b) { inf.halo[k].x = mx + ox - 16 - 128; inf.halo[k].y = my_ + oy - 16 - 128; inf.halos = 2; }
-    }
-    inf.puffs[b] = n + 2;
-}
-
 /* ---- the turntable: no road, just cars to turn over */
 static u16 show_cars, show_hold;
 static void turntable(u16 pad, u16 hit) {
@@ -1107,12 +1084,9 @@ int main(void) {
             view();
             my_car(split_on ? who : 0, split_on ? 80 + who * 160 : 160);
             place_puffs(player(), 0, split_on ? who * 160 : 0, split_on ? 160 + who * 160 : 320);
-            inf.halos = 0;
-            if (co->roof == NIGHT && !split_on) lamps(0);
             place_banner();
             if (!split_on) { if (racing) show_rival(); else inf.car[1].show = 0;
-                if (inf.car[1].show && inf.car[1].tall == 8 && rival_z < 60 * 128) place_puffs(1, rival_z > 25 * 128, 0, 320); else inf.puffs[1] = 0;
-                if (co->roof == NIGHT && inf.car[1].show && inf.car[1].tall == 8) lamps(1); }
+                if (inf.car[1].show && inf.car[1].tall == 8 && rival_z < 60 * 128) place_puffs(1, rival_z > 25 * 128, 0, 320); else inf.puffs[1] = 0; }
             if (by_road) { place_prop(); place_tyres(); }
         }
         if (!split_on && !show) afford(f);

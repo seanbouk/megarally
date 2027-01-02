@@ -16,7 +16,6 @@ import itertools
 import math, os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import canopy
-import headlights
 from art import swap, nearest, rgb, car_palettes, course_palettes, CARS
 OUT = sys.argv[1]
 os.makedirs(OUT, exist_ok=True)
@@ -319,11 +318,7 @@ import trackside as ts
 tyre_at, tyre_art = ts.tyre_tiles(swap('tyres', ts.tyre_sheet(), [0] * 10 + ts.PAL, new_colours=False, slots=range(10, 16))[0])
 print('tyres: %d tiles of 45' % (len(tyre_art) // 32))
 assert len(tyre_art) <= 45 * 32
-beam_tiles, beam_rows, beam_table = headlights.cells()
-beam_art = b''.join(beam_tiles) + headlights.halo() + bytes(sum(beam_rows, []))          # goes after the big letters
-print('headlights: %d tiles of 129' % len(beam_tiles))
-assert len(beam_tiles) <= 112                               # then the glare (HALO_TILE)
-extra = line_map + b''.join(map(pack, line_tiles)) + big_art + beam_art + fall_art          # goes after the maps of the cars' panels
+extra = line_map + b''.join(map(pack, line_tiles)) + big_art + fall_art          # goes after the maps of the cars' panels
 EXTRA_AT = 0x10000 - len(extra)
 open(OUT + '/extra.bin', 'wb').write(extra)
 for kind in canopy.KINDS:
@@ -463,7 +458,7 @@ COURSES = [  # name, points, segments, height(t) in metres, bank strength, roads
     ('FLAT RING', RING, 220, lambda t: 0, 0, lambda t: 0),
     ('CRESTS', RING, 240, humps(waves((3.5, 3, .1), (1.5, 8, 0)), (22 / 240, 1.6, 5 / 240), (36 / 240, 1.6, 5 / 240)), 0, lambda t: 0),
     ('BANKS', RING, 220, lambda t: 0, 1, lambda t: 0),
-    ('NIGHT', TWISTY, 280, waves((3.5, 3, .1), (1.5, 8, 0)), 0, lambda t: 0),
+    ('NIGHT', TWISTY, 280, humps(waves((4.5, 3, .1), (1.5, 8, 0)), (14 / 280, 1.7, 5 / 280), (60 / 280, 1.7, 5 / 280), (238 / 280, 1.7, 5 / 280)), 0, lambda t: 0),
     ('MIX', TWISTY, 300, humps(waves((4, 2, .2), (1.6, 7, .4)), (12 / 300, 1.5, 5 / 300), (254 / 300, 1.6, 5 / 300)), .7, lambda t: int(t * 4) == 1 or int(t * 4) == 3),
     ('TARMAC', RING, 240, waves((2.5, 2, .3)), 0, lambda t: 1),
     ('CHANGING', TWISTY, 280, waves((2, 3, .1)), 0, lambda t: int(t * 4) & 1),
@@ -520,8 +515,8 @@ art = struct.pack('>%dI' % len(head), *head) + body
 print('art.bin %.1fKB of 64' % (len(art) / 1024))
 assert len(art) <= 65536
 open(OUT + '/art.bin', 'wb').write(art)
-open(OUT + '/art.h', 'w').write('#define BEAM_AT 0x%x\n#define BEAM_TILES %d\n#define TYRE_TILES %d\n#define FLAKES_AT 0x%x\n#define FLAKE_TILES %d\n#define SNOW_AT {%s}\n#define SNOW_WIDE {%s}\n#define RAIN_AT {%s}\n#define RAIN_HIGH {%s}\n#define DITHER_TILE %d\n#define ROAD_TILES %d\n#define DITHER {%s}\n' % (
-    EXTRA_AT + len(line_map) + 32 * len(line_tiles) + len(big_art), len(beam_tiles), len(tyre_art) // 32, 0x10000 - len(fall_art), len(fall_tiles), ','.join(map(str, fall_at[:10])), ','.join(map(str, SNOW_WIDE)), ','.join(map(str, fall_at[10:])), ','.join(map(str, RAIN_HIGH)), DITHER_TILE, road_tiles,
+open(OUT + '/art.h', 'w').write('#define TYRE_TILES %d\n#define FLAKES_AT 0x%x\n#define FLAKE_TILES %d\n#define SNOW_AT {%s}\n#define SNOW_WIDE {%s}\n#define RAIN_AT {%s}\n#define RAIN_HIGH {%s}\n#define DITHER_TILE %d\n#define ROAD_TILES %d\n#define DITHER {%s}\n' % (
+    len(tyre_art) // 32, 0x10000 - len(fall_art), len(fall_tiles), ','.join(map(str, fall_at[:10])), ','.join(map(str, SNOW_WIDE)), ','.join(map(str, fall_at[10:])), ','.join(map(str, RAIN_HIGH)), DITHER_TILE, road_tiles,
     ','.join('{%s}' % ','.join(str(p.get(i, i)) for i in range(16)) for p in pairs)) + '#define ROAD_BASE %d\n#define BACK_BASE %d\n#define CAR_TILE %d\n#define ROOF_TILE %d\n#define ROOF_AT 0x%x\n#define EXTRA_AT 0x%x\n#define LINE_TILE %d\n#define LINE_TILES %d\n#define BIG_AT %d\n#define BIG_LETTERS "%s"\n#define ROOF_OFFS {%s}\n#define ROOF_SIZES {%s}\n'
                                 % (ROAD_BASE, BACK_BASE, CAR_TILE, ROOF_TILE, ROOF_AT, EXTRA_AT, ROAD_BASE + LINE_FROM, len(line_tiles), EXTRA_AT + len(line_map) + 32 * len(line_tiles), BIG, ','.join(map(str, roof_offs)), ','.join(map(str, roof_sizes))))
 
@@ -586,8 +581,13 @@ h.close()
 open(OUT + '/courses_main.h', 'w').write('#define NCOURSES %d\n#define NCARS %d\nstatic const u8 course_picture[] = {%s}, course_roof[] = {%s}, course_line[] = {%s};\nstatic const char *const course_names[] = {%s};\nstatic const char *const car_names[] = {%s}, *const car_codes[] = {%s};\n'
     % (len(COURSES), len(CARS), ','.join(str(look_of(c[0])[0]) for c in COURSES), ','.join(str(roof_no(c[0])) for c in COURSES), ','.join(str(int(v)) for v in LINED), ','.join('"%s"' % c[0] for c in COURSES), ','.join('"%s"' % c.name for c in CARS), ','.join('"%s"' % c.code for c in CARS)))
 
-open(OUT + '/beam.h', 'w').write('/* made by tools/gen_game.py */\n#define BEAM_REACH %d\n#define BEAM_STEP %d\n#define BEAM_FADES %d\n#define BEAM_WIDEST %d\n#define BEAM_WIDTHS %d\nstatic const s16 beam_rows[BEAM_FADES + 1][BEAM_WIDTHS] = {%s};\n'
-    % (headlights.REACH, headlights.STEP, headlights.FADES, headlights.WIDE[-1], len(beam_table[0]), ','.join('{%s}' % ','.join(map(str, t)) for t in beam_table)))
+# the headlights (night.h): for each step towards the beam's rounded end, and each width it would have been in cells (from -2): half its width, 1/16 pixel, and where its row is
+REACH, STEP, FADES = 31, 4, 7                                   # metres from the beam's point
+def beam_row(i, step):
+    n = max(0, min(45, round(i * (1 - ((step - .5) / FADES) ** 2) ** .5))) if step else max(0, min(45, i))
+    return (n * 64) << 16 | ((n if n < 24 else n + 16) * 8 + 4)
+open(OUT + '/beam.h', 'w').write('/* made by tools/gen_game.py */\n#define BEAM_REACH %d\n#define BEAM_STEP %d\n#define BEAM_FADES %d\nstatic const u32 beam_rows[BEAM_FADES + 1][52] = {%s};\n'
+    % (REACH, STEP, FADES, ','.join('{%s}' % ','.join('0x%x' % beam_row(i - 2, k) for i in range(52)) for k in range(FADES + 1))))
 open(OUT + '/trackside.h', 'w').write('/* made by tools/gen_game.py */\nstatic const u8 tyre_at[] = {%s}, tyre_size[] = {%s}, tyre_high[] = {%s}, tyre_wide[] = {%s};\nstatic const u16 prop_pal[] = {%s};\nstatic const u8 course_props[] = {%s};\nstatic const u8 tyre_fog[][3] = {%s};\nstatic const u16 tyre_fog_pal[] = {%s};\n' % (
     ','.join(map(str, tyre_at)), ','.join(str((w - 1) << 2 | h - 1) for w, h in ts.TILES), ','.join(str(h * 8) for w, h in ts.TILES), ','.join(str(w * 4) for w, h in ts.TILES),
     ','.join(map(str, ts.PAL)), ','.join(str(int(any(v))) for v in placed), *ts.in_fog(pals_of['CHANGING'][31], WEATHER['CHANGING'][1])))

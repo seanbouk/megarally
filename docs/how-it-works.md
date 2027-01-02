@@ -76,16 +76,17 @@ video memory or colours. Fog alone is fine (`FOG_ONLY`). Colours: 10-15 of the b
 - **Cost:** in design.md. It comes out of how often the cars are redrawn (`afford`), not the frame rate.
 
 ## Night (NIGHT)
-- The video chip shows anything low priority at half brightness when nothing high priority is there, sprites included. At night the road, sky, rivals and roadside things are all low. Plane A (`night.h`, `tools/headlights.py`) is see-through, with a
-  beam of high priority cells on it: whatever's there is at full brightness. So rivals, boxes and dust light up by themselves as they come into it.
+- The rule: a pixel is at full brightness if either plane has a high priority cell (8x8) there, even a see-through one, and half if neither has; a low priority sprite is the same as what's round it, and a high priority one is never dimmed. At night the road, sky
+  and roadside things are all low. Plane A (`night.h`) is see-through, with the beam on it in high priority cells. So boxes and dust light up by themselves as they come into it.
+- Each line of the plane slides by itself, so the beam's edges can be at any pixel, but its width goes in eights: that's the small teeth on its edges. Dithering them with black looked wrong (black isn't the shadow's colour).
+  A sprite could do it properly: colour 15 of palette 3 puts what's behind it in shadow, and 14 makes it brighter. Behind the cars in the sprite list it can't cut into them. It would take about 16 of the 80 sprites, and 2 to 4 of a line's 20.
 - The beam is a wedge on the ground with its point under the car, so it works whichever way the car faces. `stretches()` turns the road into a few straight pieces; for each, `beam()` works out where the wedge's two sides
-  cross it, which is a straight line on screen. The plane has a row of cells for each width of light, and for five steps of fading out with distance, dithered with black. Rows go by eights and columns by twos, so the dither keeps still.
-- It stops at the first crest the lamps (0.6m up) can't see over. It follows the road's hills even when the car's pointing off it, as the grass does.
+  cross it, which is a straight line on screen. Its far end is rounded (`beam_rows`, made in gen_game.py).
+- It stops at the first crest the lamps (0.6m up) can't see over. Worked out each frame that jumps about, so `move_cut()` keeps it as a place on the road: it slides in quickly, and out again only after a few frames.
 - A row is 352 pixels of light at most on a 512 pixel plane, so when one side is off the screen the width is picked so that it can't come round into the other.
-- Our car is high priority in darker colours. Lamps (`lamps()`) are high priority sprites: our tail lights, the rival's, and our headlights when they face us. Not while rolling over.
-- The glare round our headlights is the video chip's highlight, which is free for other uses: a sprite in colour 14 of palette 3 makes what's behind it brighter (dark to normal, normal to highlighted). Only sprites can do it, and only
-  to the planes: over another sprite it makes a hole. So the glare is behind the car.
-- Cost: `beam()` is about 2.7ms of the sub CPU (harness). `NIGHT_TIME` holds car redraws back sooner than on other courses.
+- The cars are high priority, or their tail lights would be dimmed, so the rest of each is made darker by its colours (`night_paint()` in main.c). A rival goes between lit and unlit as a whole (`unlit()`), in 16 steps. Lights as separate sprites were no good: they slid about when a car's picture was late.
+- A canopy can't be used with this: it's on the same plane.
+- Cost: `NIGHT_TIME` holds car redraws back sooner than on other courses.
 - Colours: row 4 of `art/course-colours.png`, which are the lit ones. One player only: two players get it without headlights. It replaced ROADSIDE.
 
 ## The canopy (FOREST and PINES)

@@ -25,7 +25,6 @@
 #define PUFF_TILE (SHADE_TILE + 64)   /* dirt in the air: 24 tiles of 16x8, then 12 small ones. 12 spare */
 #define MEDAL_TILE (PUFF_TILE + 48)   /* gold, silver, bronze, none: 4 tiles each */
                                       /* then ROOF_TILE, the canopy */
-#define HALO_TILE (ROOF_TILE + 112)   /* at night, after the beam: the glare of our headlights, 32x32 */
 #define PROP_TILE (ROOF_TILE + 129)   /* beside the road: two sets of PROP_TILES after the banner's, then the tyres */
 #define FOG_TILE  1335                /* solid fog, where there's no snow or rain: the last one before the third big letter's */
 #define V_HS    0xA800
@@ -148,26 +147,10 @@ static SMALL void load_road(u16 picture, u16 roof, u16 line) {
         VCTRL32 = VRAM((u32)V_A);
         for (u16 i = 0; i < 64 * 64; i++) VDATA = 0x2000 | fog_tile;
         dither(picture, map[picture], tiles[picture], roof == WEATHER ? DITHER_TILE : BACK_BASE);
-    } else if (roof == NIGHT) {      /* the beam, a row of cells for each distance: how many cells are all lit and their tile, then those at its edge. Its left half is the same, flipped */
+    } else if (roof == NIGHT) {      /* the beam: a row of cells for each width, 0-47 cells, all see-through, but what has high priority is lit. The sky is rows 24-39 */
         const u16 *back = (const u16 *)blob(4, &len) + 24 * 64;
-        const u8 *b = WORDRAM + BEAM_AT;
-        VCTRL32 = VRAM((u32)ROOF_TILE * 32);
-        for (u16 i = 0; i < BEAM_TILES * 8; i++) for (u16 k = 0, v = b[(i >> 3) * 4 + (i & 3)]; k < 2; k++, v <<= 4) VDATA = (v >> 7 & 1) << 12 | (v >> 6 & 1) << 8 | (v >> 5 & 1) << 4 | (v >> 4 & 1);
-        b += BEAM_TILES * 4;
-        VCTRL32 = VRAM((u32)HALO_TILE * 32);
-        for (u16 i = 0; i < 128; i++) for (u16 k = 0, v = *b++; k < 2; k++, v <<= 4) VDATA = ((v >> 7 & 1) << 12 | (v >> 6 & 1) << 8 | (v >> 5 & 1) << 4 | (v >> 4 & 1)) * 14;
-        for (u16 y = 0; y < 64; y++) {
-            VCTRL32 = VRAM((u32)V_A + y * 128);
-            if (y >= 24 && y < 40) { for (u16 x = 0; x < 64; x++) VDATA = *back++ & 0x7FFF; continue; }
-            u16 row[32];
-            u16 same = *b++, t = *b++;
-            for (u16 x = 0; x < 32; x++) {
-                if (x >= same && x) t = t & 128 ? 255 : *b++;    /* the last has bit 7 */
-                row[x] = (t & 127) == 127 ? CLEAR_TILE : 0xE000 | (ROOF_TILE + (t & 127));
-            }
-            for (u16 x = 32; x; ) VDATA = row[--x] ^ 0x800;
-            for (u16 x = 0; x < 32; x++) VDATA = row[x];
-        }
+        VCTRL32 = VRAM((u32)V_A);
+        for (u16 y = 0; y < 64; y++) for (u16 x = 0, wide = y < 24 ? y : y - 16; x < 64; x++) VDATA = y >= 24 && y < 40 ? *back++ & 0x7FFF : x < wide ? 0x8000 | CLEAR_TILE : CLEAR_TILE;
     } else if (roof) {
         /* the plane: its lower half at rows 0-191, the backdrop round its horizon at 192-319, then its upper half.
            We have the right half of it; the left is the same, flipped */
@@ -185,12 +168,6 @@ static SMALL void load_road(u16 picture, u16 roof, u16 line) {
         for (u16 i = 0; i < sizes[roof - 1] * 16; i++) VDATA = *p++;
     } else put(VRAM((u32)V_A), 4);
     put(VRAM((u32)PUFF_TILE * 32), dirt[picture]);
-    static const u32 lamps[48] = {
-        0, 0, 0, 0x00088000, 0x00088000, 0, 0, 0,   0, 0, 0x00888000, 0x08898800, 0x08898800, 0x00888000, 0, 0,      /* the rival's tail lights, far and near */
-        0x00080808, 0x00808888, 0x08088999, 0x80889999, 0x08889999, 0x80088999, 0x00808888, 0x00080808,                  /* ours */
-        0x08080800, 0x88880080, 0x99988008, 0x99998880, 0x99998808, 0x99988080, 0x88880800, 0x08080800,
-        0, 0, 0x00099000, 0x00999900, 0x00999900, 0x00099000, 0, 0,   0x00999900, 0x09999990, 0x99999999, 0x99999999, 0x99999999, 0x99999999, 0x09999990, 0x00999900 };      /* headlights */
-    for (u16 i = 0; i < 48; i++) VDATA32 = lamps[i];
 }
 
 static SMALL void setup(void) {
@@ -483,7 +460,7 @@ static void sprites(const Info *f) {
         u16 c = j ^ f->car[1].over, tall = f->car[c].tall;
         if (f->mode != M_SPLIT) PUFFS_IN(c, 0, f->puffs[c], 36)      /* all from wheels we can see, so in front of it. At most, so there's always room for the cars, 16 each */
         if (!f->car[c].show) continue;
-        u16 y = f->car[c].y + 128, x = f->car[c].x + 128, t = (night && !c ? 0x8000 : front) + (c ? 0x6000 : 0x4000) + CAR_TILE + c * 64;
+        u16 y = f->car[c].y + 128, x = f->car[c].x + 128, t = (night ? 0x8000 : front) + (c ? 0x6000 : 0x4000) + CAR_TILE + c * 64;
         for (u16 i = 0; i < 8; i++, x += 8, t += 8) {
             *s++ = y;      *s++ = (tall < 4 ? tall - 1 : 3) << 8 | n++; *s++ = t;     *s++ = x;
             if (tall < 5) continue;
@@ -496,7 +473,6 @@ static void sprites(const Info *f) {
     for (u16 c = 0; c < 2; c++) if (f->car[c].show == 1 && f->car[c].tall == 8) for (u16 i = 0; i < 2; i++) {        /* the shadows, behind both */
         *s++ = f->car[c].shade_y + 128; *s++ = 15 << 8 | n++; *s++ = front + 0x6000 + SHADE_TILE + c * 32 + i * 16; *s++ = f->car[c].x + 128 + i * 32;
     }
-    if (night) for (u16 i = 0; i < f->halos; i++) { *s++ = f->halo[i].y + 128; *s++ = 15 << 8 | n++; *s++ = 0xE000 + HALO_TILE; *s++ = f->halo[i].x + 128; }
     if (f->mode == M_SPLIT) for (u16 c = 0; c < 2; c++) PUFFS_IN(c, 0, f->puffs[c], 80)                          /* last: the cars and shadows already fill the 20 sprites a line can have */
     if (n == 1) { spr[0] = spr[1] = 0; s += 4; } else s[-3] &= 0xFF00;
     if (falling && f->fall && n > 1 && n < 80) {                 /* the snow, ready since the last frame: as much as there's room for */
@@ -513,6 +489,9 @@ static u16 blend(u16 a, u16 b, u16 n) {
     for (u16 k = 1; k < 13; k += 4) { s16 x = a >> k & 7, y = b >> k & 7; o |= (x + (s16)((muls(y - x, n) * 17 + 128) >> 8)) << k; }
     return o;
 }
+/* At night the video chip doesn't dim the cars, so that their lights shine, and the rest of them has to be darker. 8 is the tail lights, 11 the headlights */
+#define TAIL_ON 0x24E
+static SMALL u16 night_paint(u16 car, u16 i, u16 dark) { return i == 8 ? TAIL_ON : i < 2 || i == 11 || i > 13 ? car_pals[car][i] : blend(car_pals[car][i], 0x200, dark); }
 #define prop_fade ((u16 (*)[6])flake_scale)     /* there's no snow where there are boxes */
 #define rival_pals ((u16 (*)[16][12])&bests)                     /* at each step of the fog */
 _Static_assert(sizeof bests >= 2 * 16 * 12 * 2, "rival_pals needs the room");
@@ -537,8 +516,8 @@ static __attribute__((noinline)) void race(u16 kind) {        /* kind: 0, CMD_SP
     look = 0;
     u16 fog = FOGGY(roof), fog_is = course_pals[sel_course][31], rival_mist = 0, banner_mist = 99, prop_mist = 99;
     falling = roof == WEATHER; night = roof == NIGHT; side_attr = night ? 0x2000 : 0xA000;
-    for (u16 l = 0; l < (fog ? 16 : 1); l++) {
-        for (u16 i = 0; i < 12; i++) { rival_pals[0][l][i] = blend(car_pals[rival][i + 2], fog_is, l); rival_pals[1][l][i] = blend(car_pals[other][i + 2], fog_is, l); }
+    for (u16 l = 0; l < (fog || night ? 16 : 1); l++) {
+        for (u16 i = 0; i < 12; i++) for (u16 k = 0; k < 2; k++) { u16 who = k ? other : rival; rival_pals[k][l][i] = night ? night_paint(who, i + 2, l >> 1) : blend(car_pals[who][i + 2], fog_is, l); }
         for (u16 i = 0; i < 5; i++) banner_pals[l][i] = blend(i == 0 ? 0 : i == 3 ? 0xEEE : i == 4 ? 0xAAA : car_pals[sel_car][i + 11], fog_is, l);
     }
     if (fog) {
@@ -546,7 +525,7 @@ static __attribute__((noinline)) void race(u16 kind) {        /* kind: 0, CMD_SP
         for (u16 i = 0; i < FOG_LINES; i++) fog_where[i] = CRAM((i & 7) * 4);
         VCTRL32 = CRAM(34); for (u16 i = 1; i < 16; i++) VDATA = i == 10 ? course_pals[sel_course][30] : i == 11 ? course_pals[sel_course][29] : fog_is;
     }
-    VCTRL32 = CRAM(64); for (u16 i = 0; i < 16; i++) VDATA = night && i > 1 && i != 8 && i < 14 ? blend(car_pals[sel_car][i], 0x200, 6) : car_pals[sel_car][i];        /* ours isn't dimmed, so its tail lights shine: the rest of it has to be darker */
+    VCTRL32 = CRAM(64); for (u16 i = 0; i < 16; i++) VDATA = night ? night_paint(sel_car, i, 6) : car_pals[sel_car][i];
     VCTRL32 = CRAM(96 + 4); for (u16 i = 2; i < 14; i++) VDATA = car_pals[rival][i];     /* shares the timers' palette */
     VCTRL32 = CRAM(64 + 28); VDATA = 0xEEE; VDATA = 0xAAA;         /* the banner and big letters */
     if (!kind) banner_setup(roof);

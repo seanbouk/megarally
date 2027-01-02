@@ -219,7 +219,7 @@ static __attribute__((noinline)) void show_rival(void) {
     inf.car[1].x = sx - 32; inf.car[1].y = y - 32 - (sc >> 9); inf.car[1].shade_y = y - 16;
     inf.car[1].tall = tall; inf.car[1].over = seen_at < 0;
     inf.car[1].show = 1;
-    inf.look = r->look; inf.mist[0] = mist(sc);
+    inf.look = r->look; inf.mist[0] = co->roof == NIGHT ? unlit(x, z) : mist(sc);
     draw_these |= 2; rival_now = r;
     u16 h_ = head + r->skew;
     its_ground.wide = sc; its_ground.deep = divs(muls(eye - h, sc), z);
