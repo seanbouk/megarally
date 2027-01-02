@@ -12,7 +12,8 @@ static int force = -1, daring = 100;           /* the surface, or -1 for the cou
 #include "../disc/game/sub.c"
 #undef main
 __asm__(".globl __player\n__player:\n.globl __player_end\n__player_end:\n");
-void chip_done(void) {} void chip_kick(void) {} void clear_buf(void *e, u16 k) { (void)e; (void)k; }
+const u8 sound_data[1];
+void chip_done(void) {} u16 rev(const Engine *e, u16 n, void *v) { (void)e; (void)n; (void)v; return 0; } void put_voices(const void *v, u16 a, u16 b) { (void)v; (void)a; (void)b; } void chip_kick(void) {} void clear_buf(void *e, u16 k) { (void)e; (void)k; }
 void trace_curve(void *t, s32 *p, u16 n) { (void)t; (void)p; (void)n; }
 void trace_lines(void *t, s32 *p, u16 n) { (void)t; (void)p; (void)n; }
 void trace_wall(void *t, s32 *p, u16 n) { (void)t; (void)p; (void)n; }

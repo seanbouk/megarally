@@ -204,6 +204,20 @@ video memory or colours. Fog alone is fine (`FOG_ONLY`). Colours: 10-15 of the b
   every frame; roads and car pictures are done for one player a frame, in turn.
 - `half_lines` writes one plane's scroll values and leaves the other's, so each half keeps its last view.
 
+## Sound
+- Car sounds (`sound.h`, sub CPU) are on the Mega CD's sample chip. `sounds.bin` (57.75KB of its 64) is copied there once, at boot, and holds every car and surface.
+  Voices: engine on power, engine off power, turbo or supercharger (also the turbo's sneeze), the rival, rolling, sliding, squeal, knocks. In two-player each has four: two engine, one for
+  whichever tyre noise is loudest, one for knocks, and sits to their own side.
+- The gears are only heard: `rev()` makes up five from the speed. Nothing in the handling knows about them. The turbo follows the handling's own `boost`. On the start line B revs the engine.
+- `rev()` and `put_voices()` are in `sub_crt.s`. In C the sound took 1.3ms a frame, now about 0.35 and 0.08 for the rival (stopwatch, emulator; `hear()` is 4,170 cycles on the harness).
+  The engine's done every frame, its turbo and the tyres in turns, a rival more than 32m off every fourth frame. `rev()` knows the order of `ear` in `sub.c` and `engines` in `sounds.h`.
+- That time comes out of the frame, so `NO_TIME` and `NIGHT_TIME` (`afford` in `sub.c`) came down: a car's picture waits a little more often, for the same longest wait.
+- Menu and race sounds (`fm.h`, main CPU) are on the FM chip. The Z80 is stopped for good and its memory holds `fm.bin`. `fm_step()` runs 50 times a second: from the vblank interrupt in menus
+  (`fm_auto`), and from `race()` once the picture has started.
+- Both come from the workbench pages: change a sound in `tools/sound/`, run `node tools/sound/bake.js` (on Windows; WSL has no Node), then build. The baked files are in the repo.
+- To record the game's sound: `tools/shoot.sh 3000 --wav private/x.wav`.
+- Autopilot races can't set records or win medals, so those two tunes never play in a headless run unless `sub.c` is changed for it.
+
 ## Memory
 | Where | What |
 |---|---|
@@ -214,7 +228,8 @@ video memory or colours. Fog alone is fine (`FOG_ONLY`). Colours: 10-15 of the b
 | Word RAM +0x10000 | art, needed for loading and after the copying test. |
 | Word RAM +0x20000 | the cars' panel pictures, 94 of 128KB used by nine cars |
 | Sub CPU 0x6000 | boot program and file loader. The game starts at 0x10000, stack at 0x7FFF0 |
-| Main work RAM 0xFF8000 | main program and tables. 0xFF1000-0xFF7FFF is free |
+| Word RAM +0x7000, at boot only | `fm.bin`, on its way to the Z80's memory |
+| Main work RAM 0xFF8000 | main program and tables. **Nearly full**: `__bss_end` must stay below 0xFFFFF800 and is at 0xFFFFF71C (228 bytes). Mark anything that isn't in a hurry `SMALL`. 0xFF1000-0xFF7FFF is free |
 | VRAM 0x0000-0xA7FF | tiles (1,344; `gen_game.py` prints how many are used) |
 | VRAM 0xA800 / 0xAC00 / 0xB000 / 0xC000 / 0xE000 | line scroll / sprites / window / plane A / plane B |
 

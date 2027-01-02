@@ -193,6 +193,12 @@ vblank: movem.l %d0-%d1/%a0,-(%sp)
         or.w    %d1,pad_hit
         move.w  %d0,pad_held
         addq.w  #1,vblanks
+        tst.w   fm_auto                 | menus: keep the sounds going (fm.h)
+        beq.s   2f
+        move.l  %a1,-(%sp)
+        jsr     fm_step
+        move.l  (%sp)+,%a1
+2:
         movem.l (%sp)+,%d0-%d1/%a0
         rte
 

@@ -49,21 +49,28 @@ static ME s32 vx, vz;            /* velocity, 1/65536 m per step */
 static ME u16 heading, yaw, spin;      /* car heading, camera yaw, wheels */
 static ME s16 turning;           /* how fast the body is turning, per step */
 static ME s16 steer, lat, along;        /* smoothed steering; distance from the centreline and along this piece, 1/128 m */
-static ME s16 speed;             /* forward, 1/4096 m per step */
+ME s16 speed;             /* forward, 1/4096 m per step */
 static ME s16 cam_y, ground, slope, tip, bank_now;      /* slope: smoothed; tip: right here */
 static ME s32 floor_was;         /* floor_y a step ago */
 static ME s32 high, floor_y, climb;     /* the car's height and the ground's, 1/65536 m; its speed upwards, per step */
 static ME s16 nose, dive, dive_v, hang, hang_v;        /* uphill angle (as tip); body's own pitch on its springs; wheels below the body, 1/256 m */
-static ME u16 flying, tipping;        /* tipping: how fast the nose is dropping, 1/16 */
+ME u16 flying;
+static ME u16 tipping;        /* tipping: how fast the nose is dropping, 1/16 */
 static ME u16 rolling, roll_way;      /* steps left of rolling over; the way it's travelling meanwhile */
 static ME u16 rolled;                  /* it has rolled, and hasn't been near the road since */
 static ME s16 roll_by, roll_sp;       /* how much it turns over each step, right side down; its speed, 1/4096 m per step */
 static ME u16 spinning;                /* steps left of a flat spin */
 static ME s32 to_turn;                 /* how much further it goes round, right positive */
-static ME s16 boost;             /* how far the turbo has come up, of 256 */
+ME s16 boost;             /* how far the turbo has come up, of 256 */
+/* for sound.h. What the last step did: the throttle's down; how much the tyres are sliding, 256 is a lot; what they're on, as tyre_noise; the hardest knock */
+static ME u16 under, knocked;
+ME struct { s16 rpm, load, slide, air; u16 gear, cut, puff, said, said_loud, ratio, gas_on, slip; } ear;     /* rev() in sub_crt.s knows this order */
+#define gas_on ear.gas_on
+#define skid   ear.slip
+static void knock(s16 loud) { if (loud > (s16)knocked) knocked = loud; }
 static ME u16 lap, race, laptime, last, best, finished;
 static ME u16 rounds, crossing;       /* times round the course, from its first piece; about to cross the line */
-static u16 waiting;                    /* steps till GO: nobody moves */
+u16 waiting;                    /* steps till GO: nobody moves */
 #define LINE 1                         /* the piece of the course the line is at the start of. The race starts one piece before it */
 #define COUNT 45                       /* steps for each number */
 #ifdef OPEN_FIELD
@@ -185,6 +192,7 @@ static __attribute__((noinline)) void start(u16 cmd) {
     vx = vz = 0; heading = yaw = s->head; turning = steer = lat = speed = along = tip = 0; spin = 0;
     cam_y = ground = seg_y(s); slope = 0; bank_now = 0;
     high = floor_y = floor_was = (s32)ground << 9; climb = 0; nose = dive = dive_v = hang = hang_v = 0; flying = rolling = rolled = spinning = 0;
+    gas_on = skid = under = knocked = 0; ear.rpm = ear.load = ear.slide = ear.air = 0; ear.gear = ear.cut = ear.puff = ear.said_loud = 0; ear.said = 200; ear.ratio = 0;
     lap = 1; race = laptime = last = best = finished = rounds = crossing = 0;
 }
 
@@ -248,7 +256,7 @@ static void tumble(void) {
     speed = roll_sp;
     vx = muls(sn(roll_way), speed) >> 10; vz = muls(cs(roll_way), speed) >> 10;
     turning = 0;
-    if (!rolling) { hang_v = -16; splash = 4; rolled = 1; }                  /* down on its wheels */
+    if (!rolling) { hang_v = -16; splash = 4; rolled = 1; knock(200); }                  /* down on its wheels */
 }
 static void springs(s16 push) {
     s32 rise = floor_y - high;                                   /* what the ground did under a car that's on it */
@@ -259,7 +267,7 @@ static void springs(s16 push) {
         if (flying) {                                            /* landing squashes the springs */
             s32 hit = floor_y - floor_was - climb;               /* how fast it and the ground met */
             hang_v = -(hit > 4000 ? 16 : hit >> 8);
-            if (hit > 1500) splash = 4;
+            if (hit > 1500) { splash = 4; knock(40 + (hit > 6400 ? 200 : hit >> 5)); }
             if (!rolling && !spinning) roll_over(hit);
         }
         high = floor_y; climb = rise > most ? most : rise < -most ? -most : rise; flying = 0;
@@ -370,7 +378,7 @@ static u16 front_of_trees(void) {
     px -= muls(a, deep) >> 9; pz -= muls(b, deep) >> 9;
     s16 into = (muls(vx >> 4, a) + muls(vz >> 4, b)) >> 14;
     if (into <= 0) return 1;
-    if (into > 60) splash = leaves = 4;
+    if (into > 60) { splash = leaves = 4; knock(80 + (into >> 2)); }
     into += into >> 2;
     vx -= muls(a, into) >> 10; vz -= muls(b, into) >> 10;
     rolling = spinning = 0; turning = 0;
@@ -396,7 +404,7 @@ static __attribute__((noinline)) void trees(const Seg *s) {
             if (on < 0) {
                 s16 dv = -on - (on >> 2);
                 vx += muls(a, dv) >> 10; vz += muls(b, dv) >> 10;
-                splash = leaves = 4;
+                splash = leaves = 4; knock(150);
             }
             rolling = spinning = 0; turning = 0;
             return;
@@ -413,7 +421,7 @@ static __attribute__((noinline)) void trees(const Seg *s) {
     if (scrub > size(on)) scrub = size(on);
     if (on > 0) scrub = -scrub;
     vx += (muls(b, dv) + muls(a, scrub)) >> 10; vz += (muls(b, scrub) - muls(a, dv)) >> 10;
-    if (out > 60) splash = leaves = 4;
+    if (out > 60) { splash = leaves = 4; knock(80 + (out >> 2)); }
     if (spinning) return;
     if (val[T_SPIN] && out > (s16)mulu(val[T_SPIN], 41) && size(on) > SPIN_SPEED) {
         spinning = SPIN_STEPS;
@@ -431,6 +439,7 @@ static __attribute__((noinline)) void step(u16 pad) {
     const Seg *s = &co->seg[seg];
     const Surface *g = looks[s->side];
     u16 is = g->is; road_is = is;
+    u16 foot = pad & P_B;
     if (waiting) pad &= P_LEFT | P_RIGHT;
     s16 want = 0, go = pad & P_B, stop = pad & P_A, hand = pad & P_C;
 
@@ -479,6 +488,7 @@ static __attribute__((noinline)) void step(u16 pad) {
     if (off == 1) aim -= sp >> 6;                                /* one side on the grass drags the car round to it */
     if (off == 2) aim += sp >> 6;
     u16 sides = (off & 1) + (off >> 1), churn = 0;
+    gas_on = waiting ? foot : go && !hand; under = sides ? 3 : is; skid = 0;
     s16 lag = aim - turning, by = muls(lag, my[T_BODY]) >> 6;
     turning += by ? by : lag > 0 ? 1 : lag < 0 ? -1 : 0;
     if (spinning) {                                              /* quick at first; it slows down all the way round */
@@ -490,9 +500,9 @@ static __attribute__((noinline)) void step(u16 pad) {
     } else if (!rolling) heading += turning;
 
     s16 push = 0;                                                /* what the body leans against */
-    if (rolling) { tumble(); churn = 260; }
+    if (rolling) { tumble(); churn = 260; skid = 200; }
     else if (spinning) {                                         /* all four wheels sliding, whichever way they point */
-        if (!flying) { vx -= vx >> 7; vz -= vz >> 7; churn = 330; }
+        if (!flying) { vx -= vx >> 7; vz -= vz >> 7; churn = 330; skid = 256; }
         speed = sp;
     }
     else if (!flying) {                                          /* in the air nothing changes where it's going */
@@ -506,6 +516,8 @@ static __attribute__((noinline)) void step(u16 pad) {
            as well, so the grip comes back as it straightens. */
         s16 side = ls < 0 ? -ls : ls, loose = side >> g->slide;
         if (loose > 128) loose = 128;
+        skid = side > 100 ? (side - 100) >> 1 : 0;
+        if (fs > 300) { if (stop) skid += 70; if (hand) skid += 110; }       /* locked wheels */
         static const u8 hold[3] = { 32, 22, 12 };                /* grass is slippery: grip with 0, 1 and 2 sides on it, of 32 */
         s16 tyre = my[g->grip];
         if (sides) {                                             /* the verge is no better than gravel */
@@ -827,8 +839,8 @@ void cars_when_ready(void) {
    in three parts, over up to three frames when it's tight; until one is finished the car moves with its old one. */
 #define BUDGET 560             /* 1/651 of a frame */
 #define SPIN_BUDGET 635
-#define NO_TIME 610
-#define NIGHT_TIME 575
+#define NO_TIME 590
+#define NIGHT_TIME 560
 #define SHADE_TICKS 23
 #define TILT_TICKS 180         /* the tilt tables and the longer road, which start suddenly */
 static u8 half[2], late[2];    /* half: how many of its parts are done; late: frames since its shadow was drawn */
@@ -937,6 +949,7 @@ static void my_car(u16 b, s16 x) {
 }
 
 #include "rivals.h"
+#include "sound.h"
 void trace_wall(void *t, s32 *p, u16 n), trace_top(void *t, s32 *p, u16 n);
 #include "props.h"
 
@@ -1018,6 +1031,7 @@ int main(void) {
     u16 token = COMCMD[4];
     STEP = 6;
     chip_setup();
+    sound_setup();
     STEP = 7;
     load_bests();
     STEP = 8;
@@ -1028,6 +1042,7 @@ int main(void) {
         lapse();
         u16 cmd = COMCMD[0], pad = COMCMD[1], hit = COMCMD[2], n = COMCMD[3];
         if (cmd & CMD_BESTS) {
+            hush();
             while (!(MEMMODE & 2)) ;
             *(Saved *)FR = saved;
             give_wordram();
@@ -1036,7 +1051,7 @@ int main(void) {
         if (cmd & CMD_START) {
             driving = cmd & 0xFF; kept = helped = 0; inf.record = 0;
             split_on = (cmd & CMD_SPLIT) != 0; show = (cmd & CMD_SHOW) != 0;
-            who = 0; n = 1;
+            who = 0; n = 1; hush(); heard = 0;
             start(cmd); lap_started = 0; robot = 0; line_up(); waiting = 3 * COUNT + 25; f->big = 0; inf.place = 0; inf.car[0].tall = inf.car[1].tall = 8; inf.car[0].over = inf.car[1].over = 0;
             inf.car[0].show = inf.car[1].show = 0; inf.banner.cols = inf.banner.fresh = inf.banner.post[0].wide = inf.banner.post[1].wide = 0;
             props_start();
@@ -1066,6 +1081,10 @@ int main(void) {
         if (waiting) { going = 50; waiting = waiting > n ? waiting - n : 0; }
         else if (going) going = going > n ? going - n : 0;
         for (u16 i = n; i && !show; i--) { step(who ? 0 : pad); if (racing && !waiting) drive_rivals(); }
+        flutter++;
+        u16 turn = split_on ? 3 : 1 + (flutter & 1);
+        if (!show) hear(n, turn);
+        if (racing && turn & 1 && (near_us || !(flutter & 2))) hear_rival();
         if (!who) stats(f);
         if (!racing) f->place = 0; else if (!f->finished || !f->place) f->place = my_place;
         helped |= val[T_AUTO];
@@ -1078,6 +1097,7 @@ int main(void) {
         if (split_on) {                                          /* both cars move every frame; the halves are drawn in turn */
             swap();
             for (u16 i = n; i; i--) step(who ? 0 : pad);
+            hear(n, 3);
             if (!who) stats(f);
         }
         if (!show) {

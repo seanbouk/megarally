@@ -52,6 +52,7 @@ def main():
     ap.add_argument('--opt', action='append', default=[], help='core option key=value')
     ap.add_argument('--ram', action='append', default=[], help='FRAME:ADDR:LEN (hex): print main CPU work RAM')
     ap.add_argument('--save', help='folder for the backup RAM; without it every run starts with none saved')
+    ap.add_argument('--wav', help='record the sound, from the first frame, to this file')
     ap.add_argument('--quiet', action='store_true')
     a = ap.parse_args()
 
@@ -115,9 +116,16 @@ def main():
                     rgb[o + x * 3:o + x * 3 + 3] = bytes((row[x * 4 + 2], row[x * 4 + 1], row[x * 4]))
         frame[0] = (w, h, bytes(rgb))
 
+    sound = bytearray()
+
+    def heard(data, n):
+        if a.wav:
+            sound.extend(C.string_at(data, n * 4))
+        return n
+
     held = set()
     cbs = [ENV_CB(env), VIDEO_CB(lambda d, w, h, p: video(d, w, h, p) if want[0] else None),
-           AUDIO_CB(lambda l, r: None), AUDIO_BATCH_CB(lambda d, n: n), POLL_CB(lambda: None),
+           AUDIO_CB(lambda l, r: None), AUDIO_BATCH_CB(heard), POLL_CB(lambda: None),
            STATE_CB(lambda port, dev, idx, bid: 0 if port or dev != 1 else
                     sum(1 << b for b in held) if bid == 256 else (1 if bid in held else 0))]
     want = [False]
@@ -161,6 +169,14 @@ def main():
             if frame[0]:
                 png(p, *frame[0])
                 print('saved', p, f'{frame[0][0]}x{frame[0][1]}')
+    if a.wav:
+        import wave
+        info = (C.c_double * 8)()                            # retro_system_av_info: five words of picture size, then frames and samples a second
+        core.retro_get_system_av_info(C.byref(info))
+        with wave.open(a.wav, 'wb') as w:
+            w.setparams((2, 2, round(info[4]), 0, 'NONE', ''))
+            w.writeframes(bytes(sound))
+        print('sound', a.wav, '%.3f frames a second, %.0f samples' % (info[3], info[4]))
     core.retro_unload_game()
     core.retro_deinit()
 

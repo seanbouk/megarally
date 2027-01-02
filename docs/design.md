@@ -247,16 +247,20 @@ NIGHT has hills now. Emulator, about a minute and a half: 36 dropped frames with
 Build 21 (2 January 2027). Sean: the hard, stepped edges are fine, the light over crests "works really well", and the rear lights look good. Night is done. Sean on 20: the lamp sprites slid about, no air on the hills, the light flickered at crests, and the black dither on the beam's edges didn't work. Now the red is brighter in the car's own colours, NIGHT has three jumps
 (2 to 2.8m up at two of them; harness, autopilot), the cut-off slides, and the edges are hard. Emulator, about a minute and a half: 57 dropped frames with nothing beside the road, 96 with boxes and boards.
 
-### Sound and loading (talked about 1 January 2027, nothing built)
+### Sound and loading (talked about 1 January 2027; car, menu and race sounds are in build 22)
 - Sean wants music from the CD, realistic car noises from the Mega CD's sample chip, and the PSG for menus and the like. Those don't get in each other's way: the chip has its own 64KB and eight voices.
 - The chip: eight voices, 8 bit, each with its own pitch, volume and left/right, up to about 32.5kHz. 64KB is 2 seconds at that rate, 4 at 16kHz, so engines are short loops. The menus can use it too, as nothing's racing then.
 - Menus: Sean wants a 90s Sega arcade feel, perhaps from the FM chip; Virtua Fighter is the reference. Its arcade board played samples (two MultiPCM chips), and used its FM chip, a relative of ours, only as a timer.
 - The one clash: the disc can't be read while it plays music. So each course loads everything first, then the music starts. That suits loading art per course too.
-- Sound workbenches (2 January 2027; round two waiting for Sean's ears), private artifacts with their source in `tools/sound/`:
+- Sound workbenches (2 January 2027; both rounds accepted), private artifacts with their source in `tools/sound/`:
   [engines and tyres](https://claude.ai/artifact/GDxWwi2hkSLPPrSLz9KitG), with a 64KB counter, and [FM menu sounds](https://claude.ai/artifact/U69ZHxC9yoX8p1Mc8hYyzg).
   Their chip models match Genesis Plus GX sample for sample (`tools/sound/check.sh`).
 - Sean's calls on round one: the made engines and tyres beat the recordings ("sound fine and loop better"), so the recordings are gone and nothing needs a credit. Music will probably be CD audio, but he loves the FM tune ("genuinely an option"), so there are now five.
   Menu sounds all lean on the brass stab: chord-like, a hint of noise, a bit brighter but not whiny or tinny; choosing ends up. Countdown longer, and go is the same sound higher. Lap is New record's instrument, less triumphant.
+- Sean's calls on round two (2 January): "menu and race fm sounds are spot on now"; "engines sound great too", all nine fit their cars, so none are merged; Choose A. "The music sounds great", but probably not for this game.
+- In build 22: all nine engines, tyres on every surface, knocks, gear changes, turbo and supercharger, the rival with distance, side and doppler, and the FM sounds. How it works: how-it-works.md, "Sound".
+  Cost (emulator, `cost.sh` with rivals, 1,400 frames a course): dropped frames over the ten courses went from 108 to 149. NIGHT is the worst, 27 to 44. Thrown about by hand (`slide_test.sh`, about 1,050 frames): FLAT RING 0 and 0, NIGHT 64 to 99, MIX 37 to 44.
+  The page's Not allowed, Car picked and Pause sounds are on the disc, with nothing to use them yet. Music isn't in.
 - Stereo costs no voices: each voice has its own left and right level, 0 to 15. Nothing else but pitch and loudness, so filters and the like have to be in the loop, or faked by fading between two.
 - Engines: seven of the nine cars are fours, the Quattro a five, the 6R4 a V6 (its uneven firing is a guess). None is a straight six. Each car has an on-power and an off-power loop, 4 to 5KB the pair.
   All nine cars, every surface and every knock come to 57.75KB of the chip's 64, loaded together (the page's count); merged to five engines 39.5KB. One race alone is about 18KB.

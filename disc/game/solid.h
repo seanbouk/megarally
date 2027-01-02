@@ -21,7 +21,7 @@ static void solid(const Solid *o) {
     if (scrub > size(by)) scrub = size(by);
     if (by > 0) scrub = -scrub;                                  /* and it drags along it */
     vx += (muls(b, dv) + muls(a, scrub)) >> 10; vz += (muls(a, dv) - muls(b, scrub)) >> 10;
-    if (in > 60) splash = 4;
+    if (in > 60) { splash = 4; knock(80 + (in >> (o->soft ? 3 : 2))); }
     if (spinning) return;
     u16 right = (muls(cs(heading), b) - muls(sn(heading), a)) < 0;             /* the way out is to our left: it's on our right */
     if (!o->soft && val[T_SPIN] && in > (s16)mulu(val[T_SPIN], 41) && size(by) > SPIN_SPEED) {

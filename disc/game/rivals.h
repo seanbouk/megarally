@@ -92,6 +92,7 @@ static void touch(Rival *r, s16 dz) {                            /* dz: how far 
         px -= muls(a, back) >> 9; pz -= muls(b, back) >> 9;
     }
     turning += muls(me, across ? -dz : dx) >> 9;                 /* the driver catches most of it */
+    if (hit > 40) knock(60 + (hit >> 2));
     if (hit > 150) splash = 3;
 }
 

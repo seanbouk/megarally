@@ -34,12 +34,246 @@ fault:  move.w  #0x2700,%sr
         beq.s   1f
         moveq   #0,%d0
         move.l  10(%sp),%d1
-1:      move.w  %d0,0xFF8024
+1:      move.b  #0xFF,0xFF0011          | silence
+        move.w  %d0,0xFF8024
         move.l  %d1,0xFF8026
         move.w  #0xDEAD,0xFF8020
 2:      bra.s   2b
 
+        .globl  sound_data
+sound_data: .incbin "sounds.bin"        | sound.h
+        .even
+
         .text
+| u16 rev(const Engine *e, u16 n, void *voices): see sound.h
+| Engine: 0 on, 2 off, 4 rise, 6 idle, 8 red, 10 low, 12 high, 14 air. voices: two of loud.b, pan.b, step.w
+        .equ    RPM, 0
+        .equ    LOAD, 2
+        .equ    SKID, 4
+        .equ    AIR, 6
+        .equ    GEAR, 8
+        .equ    CUT, 10
+        .equ    PUFF, 12
+        .equ    RATIO, 18
+        .equ    GAS, 20
+        .equ    SLIP, 22
+        .globl  rev
+rev:    movem.l %d2-%d7/%a2,-(%sp)
+        move.l  32(%sp),%a0
+        move.w  38(%sp),%d7             | n
+        move.l  40(%sp),%a2
+        lea     ear,%a1
+        move.w  8(%a0),%d2              | the rev limit
+        move.w  GAS(%a1),%d1
+        move.w  CUT(%a1),%d0            | changing gear: off the throttle for a moment
+        beq.s   1f
+        moveq   #0,%d1
+        sub.w   %d7,%d0
+        bcc.s   2f
+        moveq   #0,%d0
+2:      move.w  %d0,CUT(%a1)
+1:      move.w  speed,%d3
+        bpl.s   1f
+        neg.w   %d3
+1:      mulu.w  RATIO(%a1),%d3
+        lsr.l   #8,%d3                  | the revs that go with the speed
+        move.w  %d3,%d4
+        move.w  6(%a0),%d5              | idling
+        tst.w   waiting
+        bne.s   on_line
+        tst.w   %d1
+        beq.s   3f
+        add.w   %d5,%d5
+        tst.w   flying
+        bne.s   2f
+        cmp.w   #77,SKID(%a1)
+        ble.s   3f
+2:      move.w  %d3,%d0                 | the wheels spin
+        lsr.w   #3,%d0
+        add.w   %d0,%d3
+        lsr.w   #1,%d0
+        add.w   %d0,%d3
+        bra.s   3f
+on_line:                                | before the start he can rev it
+        moveq   #0,%d3
+        tst.w   %d1
+        beq.s   3f
+        move.w  %d2,%d3
+        lsr.w   #2,%d3
+        neg.w   %d3
+        add.w   %d2,%d3
+3:      cmp.w   %d5,%d3
+        bcc.s   1f
+        move.w  %d5,%d3
+1:      cmp.w   %d2,%d3
+        bls.s   1f
+        move.w  %d2,%d3                 | the limiter
+        btst    #1,flutter+1
+        beq.s   1f
+        lsr.w   #5,%d3
+        neg.w   %d3
+        add.w   %d2,%d3
+1:      move.w  (%a1),%d6               | RPM: 5/16 of the way there
+        sub.w   %d6,%d3
+        asr.w   #2,%d3
+        add.w   %d3,%d6
+        asr.w   #2,%d3
+        add.w   %d3,%d6
+        move.w  %d6,(%a1)
+        moveq   #0,%d0
+        tst.w   %d1
+        beq.s   1f
+        move.w  #256,%d0
+1:      move.w  LOAD(%a1),%d3           | the same
+        sub.w   %d3,%d0
+        asr.w   #2,%d0
+        add.w   %d0,%d3
+        asr.w   #2,%d0
+        add.w   %d0,%d3
+        bpl.s   1f
+        moveq   #0,%d3
+1:      move.w  %d3,LOAD(%a1)
+        move.w  SLIP(%a1),%d0
+        cmp.w   #256,%d0
+        bls.s   1f
+        move.w  #256,%d0
+1:      sub.w   SKID(%a1),%d0
+        asr.w   #3,%d0
+        add.w   %d0,SKID(%a1)
+
+        moveq   #0,%d7                  | the gears
+        move.w  waiting,%d0
+        or.w    flying,%d0
+        or.w    CUT(%a1),%d0
+        bne.s   3f
+        tst.w   %d1
+        beq.s   1f
+        cmp.w   #4,GEAR(%a1)
+        bcc.s   1f
+        cmp.w   12(%a0),%d6
+        bls.s   1f
+        addq.w  #1,GEAR(%a1)
+        move.w  #7,CUT(%a1)
+        moveq   #1,%d7
+        bra.s   2f
+1:      tst.w   GEAR(%a1)
+        beq.s   3f
+        cmp.w   10(%a0),%d4
+        bcc.s   3f
+        subq.w  #1,GEAR(%a1)
+2:      clr.w   RATIO(%a1)              | to be worked out again
+3:
+        move.w  %d6,%d5
+        mulu.w  4(%a0),%d5
+        swap    %d5                     | 0 to 115 at the limit
+        cmp.w   #1,14(%a0)
+        bne.s   no_turbo
+        moveq   #0,%d4
+        tst.w   %d1
+        beq.s   2f
+        move.w  %d5,%d4                 | it needs revs, and the push the game gives it
+        lsr.w   #2,%d4
+        add.w   %d5,%d4
+        add.w   %d5,%d4
+        add.w   %d5,%d4
+        sub.w   #77,%d4
+        bpl.s   1f
+        moveq   #0,%d4
+1:      cmp.w   boost,%d4
+        ble.s   3f
+        move.w  boost,%d4
+        bra.s   3f
+2:      cmp.w   #115,AIR(%a1)           | off the throttle: a sneeze
+        ble.s   3f
+        move.w  CUT(%a1),%d0
+        or.w    PUFF(%a1),%d0
+        bne.s   3f
+        move.w  #1,PUFF(%a1)
+3:      sub.w   AIR(%a1),%d4
+        asr.w   #3,%d4
+        add.w   %d4,AIR(%a1)
+        move.w  PUFF(%a1),%d0
+        beq.s   no_turbo
+        add.w   38(%sp),%d0
+        cmp.w   #32,%d0
+        bls.s   1f
+        moveq   #0,%d0
+1:      move.w  %d0,PUFF(%a1)
+no_turbo:
+        add.w   #141,%d5                | louder with revs
+        move.w  %d3,%d0                 | on power: 30 and two thirds of the load
+        lsr.w   #1,%d0
+        moveq   #30,%d1
+        add.w   %d0,%d1
+        lsr.w   #2,%d0
+        add.w   %d0,%d1
+        move.w  %d0,%d4
+        lsr.w   #2,%d0
+        add.w   %d0,%d1
+        mulu.w  %d5,%d1
+        lsr.l   #8,%d1
+        move.b  %d1,(%a2)
+        move.w  #150,%d1                | off power: 150 less 7/16 of it
+        sub.w   %d4,%d1
+        add.w   %d4,%d4
+        sub.w   %d4,%d1
+        lsr.w   #2,%d4
+        sub.w   %d4,%d1
+        mulu.w  %d5,%d1
+        lsr.l   #8,%d1
+        move.b  %d1,4(%a2)
+        moveq   #3,%d4                  | never quite steady
+        and.w   flutter,%d4
+        move.w  %d6,%d0
+        mulu.w  (%a0),%d0
+        swap    %d0
+        add.w   %d4,%d0
+        move.w  %d0,2(%a2)
+        mulu.w  2(%a0),%d6
+        swap    %d6
+        add.w   %d4,%d6
+        move.w  %d6,6(%a2)
+        moveq   #0,%d0
+        move.w  %d7,%d0
+        movem.l (%sp)+,%d2-%d7/%a2
+        rts
+
+| void put_voices(const void *v, u16 first, u16 count): how loud, left and right, and pitch, to the sample chip. See sound.h. The chip needs a moment after each write
+        .globl  put_voices
+put_voices:
+        move.l  4(%sp),%a0
+        move.w  10(%sp),%d0
+        move.w  14(%sp),%d1
+        lea     0xFF0001,%a1
+        or.b    #0xC0,%d0
+        subq.w  #1,%d1
+1:      move.b  %d0,14(%a1)             | which voice
+        addq.w  #1,%d0
+        nop
+        nop
+        nop
+        move.b  (%a0)+,(%a1)
+        nop
+        nop
+        nop
+        nop
+        move.b  (%a0)+,2(%a1)
+        nop
+        nop
+        nop
+        nop
+        move.b  1(%a0),4(%a1)
+        nop
+        nop
+        nop
+        nop
+        move.b  (%a0)+,6(%a1)
+        addq.l  #1,%a0
+        nop
+        nop
+        dbra    %d1,1b
+        rts
+
 | void fill_lines(Lines *p): the ordinary road lines, from the bottom up. See sub.c.
         .globl  fill_lines
 fill_lines:

@@ -53,6 +53,8 @@ u16 cost[10];                      /* for headless runs: see tools/cost.sh */
 static u16 spr[80 * 4];
 static u16 sel_car, sel_course;
 
+#include "fm.h"
+
 static void dma(u32 src, u16 dst, u16 words) {
     src >>= 1;
     VCTRL = 0x9300 | (words & 255); VCTRL = 0x9400 | words >> 8;
@@ -186,17 +188,18 @@ static SMALL void setup(void) {
     VCTRL32 = VRAM((u32)MASK_TILE * 32);
     for (u16 i = 0; i < 64; i++) VDATA32 = 0x11111111;
     clear_window();
+    fm_setup(WORDRAM + 0x7000);                     /* build.sh puts fm.bin there */
 }
 
 static u16 car_pals[NCARS][16], medal_pal[12], course_pals[NCOURSES][32];
-static void grab_pals(void) {
+static SMALL void grab_pals(void) {
     u32 len; const u8 *p = blob(7, &len); copy_longs(car_pals, p, len >> 2);
     p = blob(11, &len); copy_longs(medal_pal, p, len >> 2);
     p = blob(13, &len); copy_longs(course_pals, p, len >> 2);
 }
 
 /* ---- arcade grid */
-static void page(void) {            /* a blank text page */
+static SMALL void page(void) {            /* a blank text page */
     VCTRL = 0x8004; VCTRL = 0x8134;
     VCTRL = 0x8F02; VCTRL = 0x8B03; VCTRL = 0x921C; VCTRL = 0x8C81;
     VCTRL32 = VRAM((u32)V_SPR); VDATA32 = 0; VDATA32 = 0;
@@ -207,9 +210,10 @@ static void page(void) {            /* a blank text page */
 /* Something has gone wrong: say what, and stay there. who: 0 the main CPU has crashed, 1 the sub CPU has,
    2 it's not answering. kind: 0 address, 1 illegal... (hot.s), or how far it had got starting up */
 #define SUBSTAT ((volatile u16 *)0xA12020)
-void stopped(u32 who, u32 kind, u32 where) {
+SMALL void stopped(u32 who, u32 kind, u32 where) {
     static const char *const names[] = { "MAIN CPU CRASHED", "SUB CPU CRASHED", "SUB CPU NOT ANSWERING" };
     __asm__ volatile("move.w #0x2700,%sr");
+    fm_hush();
     page();
     VCTRL32 = CRAM(96 + 2); VDATA = 0x006; VCTRL32 = CRAM(96 + 30); VDATA = 0xEEE; VCTRL32 = CRAM(0); VDATA = 0x006;
     at(3, 5); str("SORRY, THE GAME HAS STOPPED");
@@ -236,7 +240,7 @@ static void give_wordram(void) {
     __asm__ volatile("move.w %0,%%sr" : : "d"(sr) : "cc");
 }
 
-static void get_bests(void) {       /* from the sub CPU, which looks after them */
+static SMALL void get_bests(void) {       /* from the sub CPU, which looks after them */
     u16 since = vblanks;
     while ((u16)(SUBSTAT[1] - 6) > 2) check_sub(since);       /* until it has started, and is watching COMCMD */
     COMCMD[0] = CMD_BESTS; COMCMD[4]++;
@@ -255,7 +259,7 @@ static void get_bests(void) {       /* from the sub CPU, which looks after them 
 #define WHITE 0xE000
 #define GREY  0xC000
 
-static void medal(u16 x, u16 y, u16 m) {
+static SMALL void medal(u16 x, u16 y, u16 m) {
     u16 t = 0xE000 | (MEDAL_TILE + (m ? m - 1 : 3) * 4);
     at(x, y); VDATA = t; VDATA = t + 2;
     at(x, y + 1); VDATA = t + 1; VDATA = t + 3;
@@ -287,7 +291,7 @@ static SMALL void grid(void) {
     at(GRID_X - 7, GRID_Y + NCOURSES * 2); str("BEST LAP  "); time(bests.best[sel_car][sel_course].lap);
 }
 
-static u16 menu(void) {             /* 1: tests wanted */
+static SMALL u16 menu(void) {             /* 1: tests wanted */
     page();
     put(VRAM((u32)MEDAL_TILE * 32), 10);            /* the race puts big letters there */
     get_bests();
@@ -303,16 +307,19 @@ static u16 menu(void) {             /* 1: tests wanted */
     at(1, 27); str("B GO  A BRAKE  C HANDBRAKE  XYZ TUNE");
     grid();
     VCTRL = 0x8174;
+    static u16 been;
+    if (!been) { been = 1; fm_play(FM_TITLE); }
     for (;;) {
         u16 v = vblanks; while (v == vblanks) ;
-        u16 hit = pad_hit; pad_hit = 0;
+        u16 hit = pad_hit, car_was = sel_car, course_was = sel_course; pad_hit = 0;
         if (hit & P_UP && sel_course) sel_course--;
         if (hit & P_DOWN && sel_course < NCOURSES - 1) sel_course++;
         if (hit & P_LEFT && sel_car) sel_car--;
         if (hit & P_RIGHT && sel_car < NCARS - 1) sel_car++;
+        if (sel_car != car_was) fm_play(FM_CHANGE); else if (sel_course != course_was) fm_play(FM_MOVE);
         if (hit & (P_UP | P_DOWN | P_LEFT | P_RIGHT)) grid();
-        if (hit & P_C) return 1;
-        if (hit & (P_START | P_A | P_B)) return 0;
+        if (hit & P_C) { fm_play(FM_PAGE); return 1; }
+        if (hit & (P_START | P_A | P_B)) { fm_play(FM_START); return 0; }
     }
 }
 
@@ -366,7 +373,7 @@ static void ms(u16 ticks) {         /* 30.72us each -> n.n ms */
     u16 t = divu(mulu(ticks, 315), 1024);
     num(divu(t, 10), 2, ' '); ch('.'); ch('0' + modu(t, 10));
 }
-static void hud_show(const Info *f) {
+static SMALL void hud_show(const Info *f) {
     at(0, 2); str("PANELS "); num(f->jobs, 2, ' '); str("  SET UP"); ms(f->ticks_cars); str("MS  CHIP"); ms(f->ticks_chip); str("MS");
     at(0, 3); str("D-PAD A B TURN   C 1-2 CARS   DROP"); num(drops, 4, ' ');
 }
@@ -552,9 +559,12 @@ static __attribute__((noinline)) void race(u16 kind) {        /* kind: 0, CMD_SP
         for (u16 y = 4; y < 28; y++) { at(20, y); for (u16 x = 0; x < 20; x++) VDATA = CLEAR_TILE; }
     }
     mode = 0; drops = 0; pad_hit = 0; busy = 0; big_now = 0;
+    u16 lap = 1, finished = 0, then = 0;            /* what we've sounded so far; and the sound to come after the finish */
+    fm_auto = 0; fm_seen = vblanks;
     last_v = vblanks;
     COMCMD[0] = CMD_START | kind | sel_course << 4 | sel_car; COMCMD[1] = COMCMD[2] = 0; COMCMD[3] = 1; COMCMD[4]++;
     give_wordram();
+    u16 sound = 0;                                  /* to play, + 1 */
     for (;;) {
         u16 idle = idle_wait();                     /* to the next vblank */
         VCTRL = 0x8F02;
@@ -563,7 +573,7 @@ static __attribute__((noinline)) void race(u16 kind) {        /* kind: 0, CMD_SP
             if (!first) drops += passed - 1;
             moved = passed;
             u16 hit = pad_hit; pad_hit = 0;
-            if (hit & P_START) return;
+            if (hit & P_START) { fm_play(FM_BACK); return; }
             COMCMD[0] = 0; COMCMD[1] = pad_held; COMCMD[2] = hit; COMCMD[3] = passed;
             COMCMD[4]++;                            /* the sub CPU can start on the next frame */
             copy_longs(&info, &w->i, sizeof info / 4);
@@ -596,7 +606,7 @@ static __attribute__((noinline)) void race(u16 kind) {        /* kind: 0, CMD_SP
                 }
                 if (bits.copy) picture(WORDRAM + PROPBUF + bits.from * 32, (PROP_TILE + (bits.to ? PROP_TILES : 0) + bits.from) * 32, bits.copy * 16);
             }
-            if (info.big != big_now) big_letters(info.big);
+            if (info.big != big_now) big_letters(info.big), sound = !info.big || info.big > BIG_GO ? 0 : info.big == BIG_GO ? FM_GO + 1 : FM_READY + 1;
             give_wordram();                         /* hand Word RAM back */
             first = 0;
             if (mode < M_SPLIT) {
@@ -614,7 +624,7 @@ static __attribute__((noinline)) void race(u16 kind) {        /* kind: 0, CMD_SP
             busy = idle >= idle_max ? 0 : 100 - divu(mulu(idle, 100), idle_max);
         }
         else check_sub(last_v);
-        if (first) continue;
+        if (first) { fm_keep_up(); continue; }
         /* arm the line interrupts for this frame */
         VCTRL = mode == M_TILT ? 0x8B07 : 0x8B03;
         if (fog) {                                  /* the road's colours, as they are at its far end */
@@ -636,6 +646,11 @@ static __attribute__((noinline)) void race(u16 kind) {        /* kind: 0, CMD_SP
         VCTRL = 0x8014;
         __asm__ volatile("nop\n nop\n nop");
         HVEC = (u16)(u32)hint_top;
+        if (info.lap != lap) { lap = info.lap; sound = lap == LAPS ? FM_LAST + 1 : FM_LAP + 1; }
+        if (info.finished && !finished) { finished = 1; sound = FM_FINISH + 1; then = info.record ? FM_WIN + 1 : info.place && info.place < 4 ? FM_MEDAL + 1 : 0; }
+        if (then && !sound && !fm_at) { sound = then; then = 0; }
+        if (sound) { fm_play(sound - 1); sound = 0; }
+        fm_keep_up();
         if (falling && moved) { flakes(f, moved); moved = 0; }       /* for the next frame, while this one's being shown */
     }
 }
@@ -643,7 +658,7 @@ static __attribute__((noinline)) void race(u16 kind) {        /* kind: 0, CMD_SP
 /* ---- tests */
 /* How much can be copied into video memory with the screen off from 'line' to line 15? One copy a
    frame, a little bigger each time, until one is still going when the picture should start. */
-static u16 copy_limit(u16 line, u32 src) {
+static SMALL u16 copy_limit(u16 line, u32 src) {
     /* The line counter goes 0-258, then 202-255 (seen as a byte). The VDP's own 'in the border' flag
        is no use here: it's always set while the screen is off. */
     u16 words = 4096;
@@ -659,6 +674,7 @@ static u16 copy_limit(u16 line, u32 src) {
     }
 }
 static SMALL void copy_test(void) {
+    fm_hush();                                      /* it stops the interrupts */
     static const struct { const char *name; u16 line; u32 src; } t[4] = {
         { "WORK RAM  FROM LINE 224", 224, 0xFF1000 }, { "WORD RAM  FROM LINE 224", 224, 0x210000 },
         { "WORK RAM  FROM LINE 208", 208, 0xFF1000 }, { "WORD RAM  FROM LINE 208", 208, 0x210000 } };
@@ -683,7 +699,7 @@ static SMALL void copy_test(void) {
     setup();                                        /* the test copied rubbish over the pictures */
 }
 
-static u16 tests(void) {
+static SMALL u16 tests(void) {
     static const char *const names[3] = { "PRINTED CAR", "TWO PLAYERS", "COPYING SPEED" };
     static u16 sel;
     for (;;) {
@@ -697,11 +713,12 @@ static u16 tests(void) {
             for (u16 i = 0; i < 3; i++) { at(12, 8 + i * 3); ch(i == sel ? '>' : ' '); ch(' '); str(names[i]); }
             u16 v = vblanks; while (v == vblanks) ;
             u16 hit = pad_hit; pad_hit = 0;
-            if (hit & P_UP && sel) sel--;
-            if (hit & P_DOWN && sel < 2) sel++;
-            if (hit & P_C) return 0;
+            if (hit & P_UP && sel) { sel--; fm_play(FM_MOVE); }
+            if (hit & P_DOWN && sel < 2) { sel++; fm_play(FM_MOVE); }
+            if (hit & P_C) { fm_play(FM_BACK); return 0; }
             if (hit & (P_START | P_A | P_B)) break;
         }
+        fm_play(sel == 1 ? FM_START : FM_CHOOSE);
         if (sel == 0) return CMD_SHOW;
         if (sel == 1) return CMD_SPLIT;
         copy_test();
@@ -711,11 +728,13 @@ static u16 tests(void) {
 __attribute__((optimize("Os"))) int main(void) {
     setup(); grab_pals();
     idle_wait(); idle_max = idle_wait();            /* a whole frame with nothing to do */
+    fm_auto = 1;
     for (;;) {
         u16 kind = 0;
         if (menu()) { kind = tests(); if (!kind) continue; }
         VCTRL = 0x8134;
         race(kind);
+        fm_auto = 1;
         VCTRL = 0x8004; VCTRL = 0x8AFF; VCTRL = 0x9100; VCTRL = 0x8230;
     }
 }

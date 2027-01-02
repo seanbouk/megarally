@@ -27,7 +27,7 @@ CC="${P}gcc -m68000 -O2 -fomit-frame-pointer -ffreestanding -fno-builtin -fno-tr
 $CC -c game/main.c -o gen/main.o
 $CC -c game/hot.s -o gen/hot.o
 $CC -c game/sub.c -o gen/sub.o
-$CC -c game/sub_crt.s -o gen/sub_crt.o
+$CC -Wa,-Igame -c game/sub_crt.s -o gen/sub_crt.o
 $CC -c game/road.s -o gen/road.o
 $CC -c game/road.s -Wa,--defsym,CANOPY=1 -o gen/road_roofed.o
 for x in main:hot sub:sub_crt; do
@@ -47,7 +47,9 @@ assert len(a) <= 0x10000, 'art too big'
 extra = open('gen/extra.bin', 'rb').read()        # the start line and the big letters
 maps = open('gen/maps.bin', 'rb').read()
 assert len(maps) + len(extra) <= 0x8000, "the maps of the cars' panels run into the start line's pictures"
-g = m.ljust(0x8000, b'\0') + maps.ljust(0x8000 - len(extra), b'\0') + extra + a.ljust(0x10000, b'\0') + open('gen/stamps.bin', 'rb').read()
+fm = open('game/fm.bin', 'rb').read()             # the FM chip's sounds: fm.h moves them to the Z80's memory. The top 4KB of the program's 32 isn't copied, so they go there
+assert len(fm) <= 0x1000
+g = m.ljust(0x7000, b'\0') + fm.ljust(0x1000, b'\0') + maps.ljust(0x8000 - len(extra), b'\0') + extra + a.ljust(0x10000, b'\0') + open('gen/stamps.bin', 'rb').read()
 roof = open('gen/roof.bin', 'rb').read()          # the canopy, at the end: ROOF_AT in art.h
 at = int(open('gen/art.h').read().split('ROOF_AT ')[1].split()[0], 16)
 assert len(g) <= at, "the cars' pictures run into the canopy's: %d bytes over" % (len(g) - at)
