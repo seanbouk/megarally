@@ -244,7 +244,7 @@ Night with headlights is in, as the course NIGHT. Emulator, about a minute and a
 Build 20 (2 January 2027, waiting for a verdict). Sean on 19's night: "looking good". Asked for hills, the light cut off at crests, the beam to swing right round in a spin, and rear lights that look on. All in, with a glare when the headlights face us.
 NIGHT has hills now. Emulator, about a minute and a half: 36 dropped frames with nothing beside the road, 100 with boxes and boards (19, without hills: 21 and 32).
 
-Build 21 (2 January 2027, waiting for a verdict). Sean on 20: the lamp sprites slid about, no air on the hills, the light flickered at crests, and the black dither on the beam's edges didn't work. Now the red is brighter in the car's own colours, NIGHT has three jumps
+Build 21 (2 January 2027). Sean: the hard, stepped edges are fine, the light over crests "works really well", and the rear lights look good. Night is done. Sean on 20: the lamp sprites slid about, no air on the hills, the light flickered at crests, and the black dither on the beam's edges didn't work. Now the red is brighter in the car's own colours, NIGHT has three jumps
 (2 to 2.8m up at two of them; harness, autopilot), the cut-off slides, and the edges are hard. Emulator, about a minute and a half: 57 dropped frames with nothing beside the road, 96 with boxes and boards.
 
 ### Sound and loading (talked about 1 January 2027, nothing built)
