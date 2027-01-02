@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Engine and tyre sounds</title>
+<meta name="claude:search" content="A sound workbench for a Mega CD rally game. Hear car engines, tyres, turbo and knocks through a model of the console's eight-voice sample chip, drive a car to hear them together, edit or drop in loops, and watch a 64KB memory counter. White page with a red and brown memory map.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161413);--ink:light-dark(#181514,#f3efea);--dim:light-dark(#5d5651,#b5aca4);--line:light-dark(#d9d3cc,#3b3633);--soft:light-dark(#f4f1ec,#221f1d);--red:light-dark(#d3202a,#ff5a52);--on:light-dark(#fff,#161413);--air:light-dark(#b35c00,#ffab4a);--tyre:light-dark(#7a5b3a,#c9a27a);--hit:light-dark(#1f5fa8,#7db4f2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+main,header{max-width:1240px;margin:auto;padding:0 max(16px,3vw)}
+h1,h2,h3,.big{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,46px)}h2{font-size:30px;margin:0 0 12px}h3{font-size:21px;margin:0 0 6px}
+header{padding-top:24px;display:flex;flex-wrap:wrap;gap:8px 32px;align-items:end;justify-content:space-between}
+header p{margin:6px 0 0;max-width:60ch;color:var(--dim)}
+.big{font-size:clamp(40px,7vw,64px);font-weight:700;font-variant-numeric:tabular-nums}.big small{font-size:.42em;color:var(--dim)}
+section{padding:28px 0;border-top:2px solid var(--ink);margin-top:28px}
+#map{display:flex;height:112px;border:2px solid var(--ink);margin-top:14px;background:repeating-linear-gradient(135deg,var(--bg) 0 8px,var(--soft) 8px 16px);overflow:hidden}
+#map button{border:0;border-right:1px solid var(--bg);border-radius:0;color:var(--on);min-height:0;padding:0;font-size:13px;font-weight:600;overflow:hidden;writing-mode:vertical-rl;white-space:nowrap;flex:none}
+#map button[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:-5px}
+.engine{background:var(--red)!important}.air{background:var(--air)!important}.tyre{background:var(--tyre)!important}.hit{background:var(--hit)!important}
+.note{color:var(--dim);font-size:15px;margin:8px 0;max-width:72ch}.warn{color:var(--red);font-weight:600}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+button,select{min-height:44px;border:2px solid var(--ink);background:var(--bg);border-radius:4px;padding:6px 14px;cursor:pointer;font-weight:600}
+select{width:100%;font-weight:500;padding-inline:8px}
+button[aria-pressed=true],button.go{background:var(--ink);color:var(--bg)}button.hot{background:var(--red);border-color:var(--red);color:var(--on)}
+:focus-visible{outline:3px solid var(--hit);outline-offset:2px}button:disabled{opacity:.45;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px 32px}
+label{display:block;font-size:15px;font-weight:500}label output{float:right;color:var(--dim);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:32px;accent-color:var(--red);margin:0}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--red);vertical-align:-4px}
+canvas{display:block;width:100%}
+#dial{max-width:330px;aspect-ratio:1.25;margin:auto}
+.pedals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pedals button{min-height:64px;touch-action:none;user-select:none;-webkit-user-select:none}
+#voices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:20px}
+.v{border:2px solid var(--line);border-radius:4px;padding:8px 10px;font-size:14px;line-height:1.3}.v b{display:block;font-size:15px}.v i{display:block;height:8px;background:var(--soft);margin-top:6px}.v i u{display:block;height:100%;width:0;background:var(--red)}
+.v span{color:var(--dim);font-variant-numeric:tabular-nums;display:block;min-height:2.6em}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:6px;margin-bottom:18px}
+#list button{display:flex;justify-content:space-between;gap:8px;align-items:center;text-align:left;border:0;border-left:8px solid;background:var(--soft)!important;color:var(--ink);font-weight:500;font-size:15px}
+#list button.engine{border-color:var(--red)}#list button.air{border-color:var(--air)}#list button.tyre{border-color:var(--tyre)}#list button.hit{border-color:var(--hit)}
+#list button[aria-pressed=true]{outline:3px solid var(--ink)}#list small{color:var(--dim);white-space:nowrap}
+#wave{height:130px;background:var(--soft);touch-action:none}#loopw{height:80px;background:var(--soft);margin-top:6px}
+#drop{border:2px dashed var(--line);padding:14px;border-radius:4px;margin-top:16px}
+.ab{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+a{color:inherit}ul{padding-left:20px;margin:6px 0}
+@media(max-width:600px){#voices{grid-template-columns:repeat(2,minmax(0,1fr))}#map{height:96px}}
+</style></head><body>
+<header><div><h1>Engine and tyre sounds</h1><p>Everything here plays through a model of the Mega CD's sample chip: eight voices, 8 bit, no smoothing. Each loop's pitch, loudness and side can change 50 times a second. That's all the chip can do, so every effect here is made from those.</p></div>
+<div class="big" id="used" aria-live="off">0<small> KB of 64</small></div></header>
+<main>
+<div id="map" aria-label="What's in the chip's 64KB"></div>
+<p class="note" id="fit"></p>
+
+<section style="margin-top:12px"><h2>Drive</h2>
+<div class="cols">
+ <div><canvas id="dial" aria-label="Rev counter"></canvas>
+  <div class="row" style="justify-content:center;margin-top:8px"><button id="play" class="hot">Start the engine</button><button id="demo" aria-pressed="true">Drive for me</button></div>
+  <label style="margin-top:10px">Volume <output id="vol-o"></output><input type="range" id="vol" min="0" max="100"></label></div>
+ <div><label for="car">Your car</label><select id="car"></select><p class="note" id="carn"></p>
+  <label for="rival">Rival</label><select id="rival"></select>
+  <label for="mix" style="margin-top:10px">Left and right</label><select id="mix"><option value="stereo">Stereo: the rival moves across</option><option value="mono">Mono</option><option value="split">Two players: one each side</option></select>
+  <label style="margin-top:10px">Doppler <output id="dop-o"></output><input type="range" id="dop" min="0" max="5" step=".5"></label></div>
+ <div><div class="pedals"><button id="gas">Gas (W)</button><button id="slide">Slide (S)</button><button id="jump">Jump (J)</button><button id="pass">Rival passes (P)</button></div>
+  <p class="note">Hold gas and slide. Touching either takes over from the demo.</p>
+  <h3>Surface</h3><div class="row" id="surf"></div>
+  <div id="surfc" style="margin-top:8px"></div></div>
+</div>
+<div id="voices"></div></section>
+
+<section><h2>Which engines?</h2><div class="cols"><div>
+ <div class="row" id="mode"><button data-m="rec">Recordings</button><button data-m="syn">Made from nothing</button><button data-m="two">Twos, doubled up</button></div>
+ <p class="note" id="moden"></p></div>
+ <div><label for="con">This car on power</label><select id="con"></select><label for="coff" style="margin-top:10px">This car off power</label><select id="coff"></select></div>
+ <div><label>Turbo or supercharger <output id="whi-o"></output><input type="range" id="whi" min="0" max="1" step=".05"></label><label>Revs at idle <output id="idle-o"></output><input type="range" id="idle" min="600" max="2000" step="50"></label><label>Rev limit <output id="red-o"></output><input type="range" id="red" min="5000" max="10000" step="100"></label></div>
+</div></section>
+
+<section><h2>Sounds</h2><div id="list"></div>
+<div class="cols" id="ed"><div style="grid-column:1/-1"><div class="row" style="justify-content:space-between"><h3 id="ename"></h3><div class="row"><button id="solo" class="go">Hear it alone</button><button id="dup">Copy</button><button id="undo">Undo</button><button id="reset">Put back</button><button id="del">Delete</button></div></div>
+ <p class="note" id="einfo"></p><div id="cw"><canvas id="wave"></canvas><p class="note" style="margin:4px 0">The recording. Click where the loop should start.</p></div><canvas id="loopw"></canvas></div>
+ <div id="pa"></div><div id="pb"></div><div id="pc"></div></div>
+<div id="drop"><label for="file"><b>Add your own.</b> Drop a WAV, MP3 or OGG here, or choose one. The first four seconds are kept.</label><input type="file" id="file" accept="audio/*,.wav,.mp3,.ogg,.opus,.flac"></div>
+<div class="row" style="margin-top:14px"><button id="copy">Copy settings</button><button id="save" hidden>Save the sounds for the game</button><span id="msg" class="note" role="status"></span></div>
+<details style="margin-top:10px"><summary>Load settings from text</summary><textarea id="txt" rows="4" style="width:100%;background:var(--soft);border:2px solid var(--line)"></textarea><button id="load">Load</button></details></section>
+
+<section><h2>Credits</h2><ul>
+<li>Five cylinders: <a href="https://commons.wikimedia.org/wiki/File:Audi_RS3_with_Armytrix_exhaust_-_engine_and_exhaust_sound_(YouTube_Yl62vgh8DKM).opus">Audi RS3</a> by ARMYTRIX OFFICIAL SECOND CHANNEL</li>
+<li>Four, rough: <a href="https://commons.wikimedia.org/wiki/File:Fiat_Panda_with_modified_exhaust_-_engine_and_exhaust_sound_(YouTube_ptpK4J-d5zc).opus">Fiat Panda 750</a> by Filipe Duque</li>
+<li>Four, turbo: <a href="https://commons.wikimedia.org/wiki/File:Abarth_695_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_dxrn495xkkw).opus">Abarth 695</a> by FiExhaust</li>
+<li>V6: <a href="https://commons.wikimedia.org/wiki/File:Nissan_300ZX_with_modified_exhaust_-_engine_and_exhaust_sound_(YouTube_7K9V2Wqq1WA).opus">Nissan 300ZX</a> by coor_custom</li></ul>
+<p class="note">Those four are under <a href="https://creativecommons.org/licenses/by/3.0">CC BY 3.0</a>, from Wikimedia Commons, cut, looped and reduced to 8 bit. Gravel, bang and gear change are public domain, from Trigger Rally. Everything else is made by this page.</p></section>
+</main>
+<script src="pcm.js"></script><script src="lab.js"></script></body></html>

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>FM menu sounds</title>
+<meta name="claude:search" content="An FM synth workbench for Mega Drive menu sounds. Try ready-made arcade style beeps, stabs, bells and bass in a mock racing game menu, play them on a keyboard, and edit all four operators on a model of the YM2612 chip. Looks like a brown and teal 1980s synth panel.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@400;500;600&family=Saira+Condensed:wght@600;700&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}
+body{--bg:#2a211c;--up:#382d26;--ink:#f6ead9;--dim:#c9b6a1;--line:#5b4a3e;--teal:#3fd0b6;--pink:#ff8f86;--dark:#1b1512;color-scheme:dark;margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Saira Semi Condensed",system-ui,sans-serif;overflow-x:clip}
+header,main{max-width:1240px;margin:auto;padding:0 max(16px,3vw)}header{padding-top:24px}
+h1,h2,h3{font-family:"Saira Condensed","Saira Semi Condensed",sans-serif;line-height:1.05;margin:0}h1{font-size:clamp(32px,5vw,46px)}h2{font-size:28px;margin-bottom:12px}h3{font-size:20px}
+p{max-width:70ch;margin:8px 0;color:var(--dim)}section{padding:26px 0;margin-top:26px;border-top:3px solid var(--teal)}
+button,select,input,textarea{font:inherit;color:inherit;font-size:16px}
+button,select{min-height:44px;background:var(--up);border:1px solid var(--line);border-bottom-width:3px;border-radius:4px;padding:6px 12px;cursor:pointer;font-weight:500}select{width:100%}
+button:hover{background:#45382f}button[aria-pressed=true],button.go{background:var(--teal);color:#10221e;border-color:var(--teal)}button:disabled{opacity:.45}
+:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:start;margin-top:20px}
+#crt{background:#0c1530;border:14px solid var(--dark);border-radius:14px;padding:18px 20px 14px;min-height:308px;font-family:"Saira Condensed",sans-serif;font-weight:700}
+#crt h3{font-size:26px;color:#ffe14a;margin-bottom:10px}#crt button{display:flex;justify-content:space-between;width:100%;background:none;border:0;border-radius:0;color:#dfe8ff;font-size:20px;font-weight:600;padding:4px 10px;text-align:left}#crt button[aria-current=true]{background:#e8332a;color:#fff}#crt button span:last-child{color:#9fc0ff}#crt button[aria-current=true] span:last-child{color:#fff}
+#crt p{color:#9fb0dc;font-size:15px;font-weight:600;margin:10px 0 0}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:6px}#list button{text-align:left;padding:8px 12px;line-height:1.25}#list small{display:block;color:var(--dim);font-size:14px}#list [aria-pressed=true] small{color:#10221e}
+.ops{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:16px}.op{background:var(--up);border-top:5px solid var(--line);padding:12px;border-radius:0 0 4px 4px}.op.car{border-color:var(--teal)}.op.mod{border-color:var(--pink)}
+.op h3 small{font:500 14px "Saira Semi Condensed",sans-serif;color:var(--dim);display:block;margin-top:3px}
+label{display:block;font-size:15px}label output{float:right;color:var(--teal);font-variant-numeric:tabular-nums}.mod label output{color:var(--pink)}
+input[type=range]{width:100%;height:28px;margin:0;accent-color:var(--teal)}.mod input[type=range]{accent-color:var(--pink)}input[type=checkbox]{width:20px;height:20px;accent-color:var(--teal);vertical-align:-4px}
+canvas{display:block;width:100%;background:var(--dark)}.op canvas{height:70px;margin:8px 0}#scope{height:110px}
+#algs{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}#algs button{padding:4px;background:var(--dark)}#algs button[aria-pressed=true]{outline:3px solid var(--teal)}#algs svg{display:block;width:100%;height:auto}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px 28px}
+input[type=text],textarea{width:100%;background:var(--dark);border:1px solid var(--line);border-radius:4px;padding:10px;font-size:17px}
+#keys{display:flex;height:120px;margin-top:16px;position:relative;touch-action:none;user-select:none;-webkit-user-select:none}#keys button{padding:0;min-height:0;border:1px solid var(--dark);border-radius:0 0 4px 4px}#keys .w{flex:1;background:#f6ead9;color:#5d4a3c;display:flex;align-items:end;justify-content:center;font-size:13px}#keys .b{position:absolute;top:0;height:62%;background:#1b1512;z-index:1;color:var(--dim);font-size:13px;display:flex;align-items:end;justify-content:center}#keys .on{background:var(--teal)}
+@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}.ops{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){#algs{grid-template-columns:repeat(4,minmax(0,1fr))}#crt{padding:12px 10px}.op{padding:8px}#keys .b{font-size:0}}
+@media(max-width:380px){.ops{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<header><h1>FM menu sounds</h1><p>Every sound here is made by a model of the Mega Drive's FM chip. None of them uses any sample memory.</p></header>
+<main><div class="top">
+<div id="crt" role="group" aria-label="Mock menu"></div>
+<div><h2>Try them in a menu</h2><p>Use the arrow keys, Enter and Backspace on the screen, or tap it.</p>
+<div class="row"><button id="groove" class="go" aria-pressed="false">Play the music</button><button id="stop">Silence</button></div>
+<label style="margin:12px 0">Volume <output id="vol-o"></output><input type="range" id="vol" min="0" max="100"></label>
+<div class="two" id="uses" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"></div></div></div>
+
+<section><h2>Sounds</h2><div id="list"></div></section>
+
+<section><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 id="name" style="margin:0"></h2><div class="row"><button id="hear" class="go">Play</button><button id="dup">Copy</button><button id="undo">Undo</button><button id="reset">Put back</button><button id="rnd">Surprise me</button><button id="del">Delete</button></div></div>
+<div class="two"><div><label for="seq">What it plays</label><input type="text" id="seq" spellcheck="false" autocomplete="off"><p id="seqn">A note, then how many fiftieths of a second it lasts. C4+E4+G4:10 is a chord, C3&gt;C5:20 slides, and -:5 waits.</p></div>
+<div><canvas id="scope" aria-label="The sound wave"></canvas></div></div>
+<h3 style="margin:14px 0 8px">How the four parts are wired</h3><div id="algs"></div>
+<p>Each part is one wave. <span style="color:var(--teal)">Teal</span> parts are the ones you hear. <span style="color:var(--pink)">Pink</span> ones only bend the wave below them: turning one up makes the sound brighter and harsher.</p>
+<div class="two" id="whole"></div><div class="ops" id="ops"></div>
+<div id="keys" aria-label="Piano keys"></div><p>Play it with the mouse, or the keys A to K. Z and X move down and up an octave.</p></section>
+
+<section><h2>In and out</h2><div class="row"><button id="tfi">Open a .tfi file</button><input type="file" id="file" accept=".tfi" hidden><button id="stfi" hidden>Save as .tfi</button><button id="ccode">Copy for the game</button><button id="copy">Copy all settings</button><span id="msg" role="status" style="color:var(--teal)"></span></div>
+<p>.tfi files are Mega Drive instruments that trackers such as Furnace can read, and many people share theirs online.</p>
+<details><summary>Load settings from text</summary><textarea id="txt" rows="4"></textarea><button id="load">Load</button></details></section></main>
+<script src="ym2612.js"></script><script src="sounds.js"></script><script src="lab.js"></script></body></html>
