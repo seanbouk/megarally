@@ -78,9 +78,14 @@ video memory or colours. Fog alone is fine (`FOG_ONLY`). Colours: 10-15 of the b
 ## Night (NIGHT)
 - The video chip shows anything low priority at half brightness when nothing high priority is there, sprites included. At night the road, sky, rivals and roadside things are all low. Plane A (`night.h`, `tools/headlights.py`) is see-through, with a
   beam of high priority cells on it: whatever's there is at full brightness. So rivals, boxes and dust light up by themselves as they come into it.
-- The plane has a row of cells for the beam at each of 46 distances, as wide as it is there. `beam()` picks the row for each pair of lines by the road's real distance, so it follows hills, and slides it to where the car points. Black dithering brings its edges down to half
-  brightness. Rows go by eights and columns by twos, so the dither keeps still.
-- Our car is high priority in darker colours, so its tail lights shine. The rival's (`tail_lights`) are two small high priority sprites: they're seen before the car is.
+- The beam is a wedge on the ground with its point under the car, so it works whichever way the car faces. `stretches()` turns the road into a few straight pieces; for each, `beam()` works out where the wedge's two sides
+  cross it, which is a straight line on screen. The plane has a row of cells for each width of light, and for five steps of fading out with distance, dithered with black. Rows go by eights and columns by twos, so the dither keeps still.
+- It stops at the first crest the lamps (0.6m up) can't see over. It follows the road's hills even when the car's pointing off it, as the grass does.
+- A row is 352 pixels of light at most on a 512 pixel plane, so when one side is off the screen the width is picked so that it can't come round into the other.
+- Our car is high priority in darker colours. Lamps (`lamps()`) are high priority sprites: our tail lights, the rival's, and our headlights when they face us. Not while rolling over.
+- The glare round our headlights is the video chip's highlight, which is free for other uses: a sprite in colour 14 of palette 3 makes what's behind it brighter (dark to normal, normal to highlighted). Only sprites can do it, and only
+  to the planes: over another sprite it makes a hole. So the glare is behind the car.
+- Cost: `beam()` is about 2.7ms of the sub CPU (harness). `NIGHT_TIME` holds car redraws back sooner than on other courses.
 - Colours: row 4 of `art/course-colours.png`, which are the lit ones. One player only: two players get it without headlights. It replaced ROADSIDE.
 
 ## The canopy (FOREST and PINES)

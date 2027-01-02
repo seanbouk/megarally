@@ -25,6 +25,7 @@
 #define PUFF_TILE (SHADE_TILE + 64)   /* dirt in the air: 24 tiles of 16x8, then 12 small ones. 12 spare */
 #define MEDAL_TILE (PUFF_TILE + 48)   /* gold, silver, bronze, none: 4 tiles each */
                                       /* then ROOF_TILE, the canopy */
+#define HALO_TILE (ROOF_TILE + 112)   /* at night, after the beam: the glare of our headlights, 32x32 */
 #define PROP_TILE (ROOF_TILE + 129)   /* beside the road: two sets of PROP_TILES after the banner's, then the tyres */
 #define FOG_TILE  1335                /* solid fog, where there's no snow or rain: the last one before the third big letter's */
 #define V_HS    0xA800
@@ -147,21 +148,23 @@ static SMALL void load_road(u16 picture, u16 roof, u16 line) {
         VCTRL32 = VRAM((u32)V_A);
         for (u16 i = 0; i < 64 * 64; i++) VDATA = 0x2000 | fog_tile;
         dither(picture, map[picture], tiles[picture], roof == WEATHER ? DITHER_TILE : BACK_BASE);
-    } else if (roof == NIGHT) {      /* the beam, a row of cells for each distance: how many cells are all lit and their tile, then BEAM_EDGE at its edge. Its left half is the same, flipped */
+    } else if (roof == NIGHT) {      /* the beam, a row of cells for each distance: how many cells are all lit and their tile, then those at its edge. Its left half is the same, flipped */
         const u16 *back = (const u16 *)blob(4, &len) + 24 * 64;
         const u8 *b = WORDRAM + BEAM_AT;
         VCTRL32 = VRAM((u32)ROOF_TILE * 32);
         for (u16 i = 0; i < BEAM_TILES * 8; i++) for (u16 k = 0, v = b[(i >> 3) * 4 + (i & 3)]; k < 2; k++, v <<= 4) VDATA = (v >> 7 & 1) << 12 | (v >> 6 & 1) << 8 | (v >> 5 & 1) << 4 | (v >> 4 & 1);
         b += BEAM_TILES * 4;
+        VCTRL32 = VRAM((u32)HALO_TILE * 32);
+        for (u16 i = 0; i < 128; i++) for (u16 k = 0, v = *b++; k < 2; k++, v <<= 4) VDATA = ((v >> 7 & 1) << 12 | (v >> 6 & 1) << 8 | (v >> 5 & 1) << 4 | (v >> 4 & 1)) * 14;
         for (u16 y = 0; y < 64; y++) {
             VCTRL32 = VRAM((u32)V_A + y * 128);
             if (y >= 24 && y < 40) { for (u16 x = 0; x < 64; x++) VDATA = *back++ & 0x7FFF; continue; }
             u16 row[32];
+            u16 same = *b++, t = *b++;
             for (u16 x = 0; x < 32; x++) {
-                u16 t = x < b[0] ? b[1] : x < b[0] + BEAM_EDGE ? b[2 + x - b[0]] : 255;
-                row[x] = t == 255 ? CLEAR_TILE : 0xE000 | (ROOF_TILE + t);
+                if (x >= same && x) t = t & 128 ? 255 : *b++;    /* the last has bit 7 */
+                row[x] = (t & 127) == 127 ? CLEAR_TILE : 0xE000 | (ROOF_TILE + (t & 127));
             }
-            b += 2 + BEAM_EDGE;
             for (u16 x = 32; x; ) VDATA = row[--x] ^ 0x800;
             for (u16 x = 0; x < 32; x++) VDATA = row[x];
         }
@@ -182,8 +185,12 @@ static SMALL void load_road(u16 picture, u16 roof, u16 line) {
         for (u16 i = 0; i < sizes[roof - 1] * 16; i++) VDATA = *p++;
     } else put(VRAM((u32)V_A), 4);
     put(VRAM((u32)PUFF_TILE * 32), dirt[picture]);
-    static const u32 lamps[16] = { 0, 0, 0, 0x00088000, 0x00088000, 0, 0, 0, 0, 0, 0x00888000, 0x08898800, 0x08898800, 0x00888000, 0, 0 };      /* tail lights, far and near */
-    for (u16 i = 0; i < 16; i++) VDATA32 = lamps[i];
+    static const u32 lamps[48] = {
+        0, 0, 0, 0x00088000, 0x00088000, 0, 0, 0,   0, 0, 0x00888000, 0x08898800, 0x08898800, 0x00888000, 0, 0,      /* the rival's tail lights, far and near */
+        0x00080808, 0x00808888, 0x08088999, 0x80889999, 0x08889999, 0x80088999, 0x00808888, 0x00080808,                  /* ours */
+        0x08080800, 0x88880080, 0x99988008, 0x99998880, 0x99998808, 0x99988080, 0x88880800, 0x08080800,
+        0, 0, 0x00099000, 0x00999900, 0x00999900, 0x00099000, 0, 0,   0x00999900, 0x09999990, 0x99999999, 0x99999999, 0x99999999, 0x99999999, 0x09999990, 0x00999900 };      /* headlights */
+    for (u16 i = 0; i < 48; i++) VDATA32 = lamps[i];
 }
 
 static SMALL void setup(void) {
@@ -489,6 +496,7 @@ static void sprites(const Info *f) {
     for (u16 c = 0; c < 2; c++) if (f->car[c].show == 1 && f->car[c].tall == 8) for (u16 i = 0; i < 2; i++) {        /* the shadows, behind both */
         *s++ = f->car[c].shade_y + 128; *s++ = 15 << 8 | n++; *s++ = front + 0x6000 + SHADE_TILE + c * 32 + i * 16; *s++ = f->car[c].x + 128 + i * 32;
     }
+    if (night) for (u16 i = 0; i < f->halos; i++) { *s++ = f->halo[i].y + 128; *s++ = 15 << 8 | n++; *s++ = 0xE000 + HALO_TILE; *s++ = f->halo[i].x + 128; }
     if (f->mode == M_SPLIT) for (u16 c = 0; c < 2; c++) PUFFS_IN(c, 0, f->puffs[c], 80)                          /* last: the cars and shadows already fill the 20 sprites a line can have */
     if (n == 1) { spr[0] = spr[1] = 0; s += 4; } else s[-3] &= 0xFF00;
     if (falling && f->fall && n > 1 && n < 80) {                 /* the snow, ready since the last frame: as much as there's room for */

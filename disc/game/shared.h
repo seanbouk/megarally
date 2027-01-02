@@ -42,8 +42,9 @@ typedef struct {
     u16 fall;                 /* 1 snow, 2 rain */
     s16 go, slide, swing, horizon, spare;                        /* how the camera has moved since the last frame, for the snow and rain: forwards and right, 1/128 m; turned right; the horizon's line */
 #define FOG_LINES 112         /* from the top of the view. Two colours of the road's palette for each: at the start of vst */
-    struct { s16 y; u16 size, tile; s16 x; } puff[2][PUFFS + 2]; /* and the rival's tail lights at night. Just as the sprite table has them, but for the link, and PUFF_TILE to add. 16x8, or 8x8 from PUFF_SMALL on */
+    struct { s16 y; u16 size, tile; s16 x; } puff[2][PUFFS + 2]; /* and its lamps at night. Just as the sprite table has them, but for the link, and PUFF_TILE to add. 16x8, or 8x8 from PUFF_SMALL on */
 #define PUFF_SMALL 24
+    u16 halos, pad2; struct { s16 x, y; } halo[2];      /* the glare of our headlights, when they face us */
     u16 speed;                /* km/h */
     u16 lap;                  /* 1..LAPS */
     u16 race, laptime, last, best;     /* in 50ths of a second; 0 = none yet */
