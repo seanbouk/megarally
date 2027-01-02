@@ -252,11 +252,14 @@ Build 21 (2 January 2027). Sean: the hard, stepped edges are fine, the light ove
 - The chip: eight voices, 8 bit, each with its own pitch, volume and left/right, up to about 32.5kHz. 64KB is 2 seconds at that rate, 4 at 16kHz, so engines are short loops. The menus can use it too, as nothing's racing then.
 - Menus: Sean wants a 90s Sega arcade feel, perhaps from the FM chip; Virtua Fighter is the reference. Its arcade board played samples (two MultiPCM chips), and used its FM chip, a relative of ours, only as a timer.
 - The one clash: the disc can't be read while it plays music. So each course loads everything first, then the music starts. That suits loading art per course too.
-- Sound workbenches (2 January 2027, waiting for Sean's ears), private artifacts with their source in `tools/sound/`:
+- Sound workbenches (2 January 2027; round two waiting for Sean's ears), private artifacts with their source in `tools/sound/`:
   [engines and tyres](https://claude.ai/artifact/GDxWwi2hkSLPPrSLz9KitG), with a 64KB counter, and [FM menu sounds](https://claude.ai/artifact/U69ZHxC9yoX8p1Mc8hYyzg).
-  Their chip models match Genesis Plus GX sample for sample (`tools/sound/check.sh`). Recordings and credits: `tools/sound/engine/clips/CREDITS.md`; the CC BY ones need crediting in the game.
+  Their chip models match Genesis Plus GX sample for sample (`tools/sound/check.sh`).
+- Sean's calls on round one: the made engines and tyres beat the recordings ("sound fine and loop better"), so the recordings are gone and nothing needs a credit. Music will probably be CD audio, but he loves the FM tune ("genuinely an option"), so there are now five.
+  Menu sounds all lean on the brass stab: chord-like, a hint of noise, a bit brighter but not whiny or tinny; choosing ends up. Countdown longer, and go is the same sound higher. Lap is New record's instrument, less triumphant.
 - Stereo costs no voices: each voice has its own left and right level, 0 to 15. Nothing else but pitch and loudness, so filters and the like have to be in the loop, or faked by fading between two.
-- Engines: seven of the nine cars are fours, the Quattro a five, the 6R4 a V6. None is a straight six (the E30 M3 is a four). An engine loop is 1.5 to 3KB, and a race takes 17 to 24KB (the page's count), so building engines from doubled-up twos isn't worth its extra voices.
+- Engines: seven of the nine cars are fours, the Quattro a five, the 6R4 a V6 (its uneven firing is a guess). None is a straight six. Each car has an on-power and an off-power loop, 4 to 5KB the pair.
+  All nine cars, every surface and every knock come to 57.75KB of the chip's 64, loaded together (the page's count); merged to five engines 39.5KB. One race alone is about 18KB.
 - Freesound and OpenGameArt don't allow Claude's tools in their robots.txt: Sean would have to fetch from those by hand.
 - What's full is video memory and Word RAM. Program RAM has about 320KB free, for art and sounds waiting to be used.
 Others offered: rock walls (the canopy's method), night with headlights, long shadows, wet road reflections, dust behind rivals, small roadside signs and people, a helicopter and its shadow.

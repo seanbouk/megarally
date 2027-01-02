@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Engine and tyre sounds</title>
-<meta name="claude:search" content="A sound workbench for a Mega CD rally game. Hear car engines, tyres, turbo and knocks through a model of the console's eight-voice sample chip, drive a car to hear them together, edit or drop in loops, and watch a 64KB memory counter. White page with a red and brown memory map.">
+<meta name="claude:search" content="A sound workbench for a Mega CD rally game. Hear car engines, tyres, turbo and knocks through a model of the console's eight-voice sample chip, drive a car to hear them together, compare nine rally cars' engines in a table, edit or drop in loops, and watch a 64KB memory counter. White page with a red and brown memory map.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -44,13 +44,14 @@ canvas{display:block;width:100%}
 #drop{border:2px dashed var(--line);padding:14px;border-radius:4px;margin-top:16px}
 .ab{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 a{color:inherit}ul{padding-left:20px;margin:6px 0}
-@media(max-width:600px){#voices{grid-template-columns:repeat(2,minmax(0,1fr))}#map{height:96px}}
+table{border-collapse:collapse;width:100%;min-width:900px;font-size:15px}th{text-align:left;border-bottom:2px solid var(--ink);padding:6px 12px 6px 0}td{border-bottom:1px solid var(--line);padding:8px 12px 8px 0;vertical-align:middle}.scroll{overflow-x:auto}td.name,th.name{position:sticky;left:0;background:var(--bg);width:190px}td.name svg{display:block;width:130px;height:14px;fill:var(--red);margin-top:4px}.now td{background:var(--soft)}
+@media(max-width:600px){table{font-size:14px}td.name,th.name{width:130px}td.name svg{width:104px}#voices{grid-template-columns:repeat(2,minmax(0,1fr))}#map{height:96px}}
 </style></head><body>
 <header><div><h1>Engine and tyre sounds</h1><p>Everything here plays through a model of the Mega CD's sample chip: eight voices, 8 bit, no smoothing. Each loop's pitch, loudness and side can change 50 times a second. That's all the chip can do, so every effect here is made from those.</p></div>
 <div class="big" id="used" aria-live="off">0<small> KB of 64</small></div></header>
 <main>
 <div id="map" aria-label="What's in the chip's 64KB"></div>
-<p class="note" id="fit"></p>
+<p class="note" id="fit"></p><label style="padding-bottom:10px"><input type="checkbox" id="all"> Load all nine cars and every surface at once</label>
 
 <section style="margin-top:12px"><h2>Drive</h2>
 <div class="cols">
@@ -68,8 +69,13 @@ a{color:inherit}ul{padding-left:20px;margin:6px 0}
 </div>
 <div id="voices"></div></section>
 
-<section><h2>Which engines?</h2><div class="cols"><div>
- <div class="row" id="mode"><button data-m="rec">Recordings</button><button data-m="syn">Made from nothing</button><button data-m="two">Twos, doubled up</button></div>
+<section><h2>What the nine cars used</h2>
+<p class="note" style="margin-top:0">The red bars are the bangs in two turns of the engine: more of them means a higher note at the same revs, and uneven gaps give a burble. The 6R4's uneven gaps are a guess from its layout. Power is in bhp.</p>
+<div class="scroll"><table><thead><tr><th class="name">Car</th><th>Cylinders</th><th>Valves</th><th>Fed by</th><th>Power</th><th>So it sounds</th><th></th></tr></thead><tbody id="cast"></tbody></table></div>
+<div class="cols" style="margin-top:18px"><p class="note"><b>Valves and cams.</b> Two valves a cylinder worked by pushrods or one cam is the old way: rougher, and out of breath sooner. Four a cylinder and twin cams breathe better, so they rev higher and sound cleaner.</p><p class="note"><b>Turbo.</b> The exhaust spins a fan that forces air in. It muffles the exhaust, whistles, and arrives late. Lift off and the air has to escape: that's the sneeze.</p><p class="note"><b>Supercharger.</b> The same idea driven by the engine itself, so there's no delay, and the whine rises and falls with the revs.</p></div></section>
+
+<section><h2>Share engines?</h2><div class="cols"><div>
+ <div class="row" id="mode"><button data-m="own">Nine engines</button><button data-m="5">Merge to five</button><button data-m="3">Merge to three</button></div>
  <p class="note" id="moden"></p></div>
  <div><label for="con">This car on power</label><select id="con"></select><label for="coff" style="margin-top:10px">This car off power</label><select id="coff"></select></div>
  <div><label>Turbo or supercharger <output id="whi-o"></output><input type="range" id="whi" min="0" max="1" step=".05"></label><label>Revs at idle <output id="idle-o"></output><input type="range" id="idle" min="600" max="2000" step="50"></label><label>Rev limit <output id="red-o"></output><input type="range" id="red" min="5000" max="10000" step="100"></label></div>
@@ -83,11 +89,6 @@ a{color:inherit}ul{padding-left:20px;margin:6px 0}
 <div class="row" style="margin-top:14px"><button id="copy">Copy settings</button><button id="save" hidden>Save the sounds for the game</button><span id="msg" class="note" role="status"></span></div>
 <details style="margin-top:10px"><summary>Load settings from text</summary><textarea id="txt" rows="4" style="width:100%;background:var(--soft);border:2px solid var(--line)"></textarea><button id="load">Load</button></details></section>
 
-<section><h2>Credits</h2><ul>
-<li>Five cylinders: <a href="https://commons.wikimedia.org/wiki/File:Audi_RS3_with_Armytrix_exhaust_-_engine_and_exhaust_sound_(YouTube_Yl62vgh8DKM).opus">Audi RS3</a> by ARMYTRIX OFFICIAL SECOND CHANNEL</li>
-<li>Four, rough: <a href="https://commons.wikimedia.org/wiki/File:Fiat_Panda_with_modified_exhaust_-_engine_and_exhaust_sound_(YouTube_ptpK4J-d5zc).opus">Fiat Panda 750</a> by Filipe Duque</li>
-<li>Four, turbo: <a href="https://commons.wikimedia.org/wiki/File:Abarth_695_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_dxrn495xkkw).opus">Abarth 695</a> by FiExhaust</li>
-<li>V6: <a href="https://commons.wikimedia.org/wiki/File:Nissan_300ZX_with_modified_exhaust_-_engine_and_exhaust_sound_(YouTube_7K9V2Wqq1WA).opus">Nissan 300ZX</a> by coor_custom</li></ul>
-<p class="note">Those four are under <a href="https://creativecommons.org/licenses/by/3.0">CC BY 3.0</a>, from Wikimedia Commons, cut, looped and reduced to 8 bit. Gravel, bang and gear change are public domain, from Trigger Rally. Everything else is made by this page.</p></section>
+<p class="note" style="border-top:2px solid var(--ink);padding:14px 0 28px;margin-top:28px;max-width:none">Everything is made by this page except the knock and the gear change, which are public domain, from the game Trigger Rally. Nothing needs a credit.</p>
 </main>
 <script src="pcm.js"></script><script src="lab.js"></script></body></html>

@@ -1,11 +1,15 @@
 { // The FM workbench. ym2612.js is the chip, sounds.js the starting sounds.
 const $ = id => document.getElementById(id), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), copy = o => JSON.parse(JSON.stringify(o)), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const USES = { move: ['Moving', 'tick'], change: ['Changing', 'two'], choose: ['Choosing', 'stab'], back: ['Going back', 'back'], no: ['Not allowed', 'no'], start: ['Starting', 'rev'] };
-const fresh = () => ({ sounds: copy(SOUNDS), uses: Object.fromEntries(Object.entries(USES).map(([k, v]) => [k, v[1]])), sel: 'stab', vol: 60 }), KEY = 'mega-rally-fm-1';
+const USES = { move: ['Moving', 'move'], change: ['Changing', 'change'], choose: ['Choosing', 'choose1'], back: ['Going back', 'back'], no: ['Not allowed', 'no'], start: ['Starting', 'start'] };
+const fresh = () => ({ round: 2, sounds: copy(SOUNDS), uses: Object.fromEntries(Object.entries(USES).map(([k, v]) => [k, v[1]])), sel: 'choose1', vol: 60 }), KEY = 'mega-rally-fm-2';
 let S = fresh(), back = [], kept; const find = id => S.sounds.find(s => s.id === id), say = t => { $('msg').textContent = t; };
 const good = s => s && typeof s.id === 'string' && typeof s.seq === 'string' && s.p && Array.isArray(s.p.op) && s.p.op.length === 4;
 const take = d => { if (!d || !Array.isArray(d.sounds) || !d.sounds.length || !d.sounds.every(good)) return false; S = { ...fresh(), ...d }; if (!find(S.sel)) S.sel = S.sounds[0].id; for (const k in USES) if (!find(S.uses?.[k])) S.uses = { ...S.uses, [k]: S.sounds[0].id }; return true; };
-try { take(JSON.parse(localStorage.getItem(KEY))); } catch {}
+// the first round's sounds, by checksum: any that were added or changed come along as the viewer's own
+const FIRST = {"tick":"1wj161h","blip":"cdhzst","two":"ypof44","stab":"1jke0g9","back":"1yo1lm7","no":"11ycyko","coin":"1rtrx9p","ready":"11qztte","go":"8ih5t9","lap":"pc3mx7","win":"1q2cafy","whoosh":"r8fcb7","rev":"u3fgfg","hit":"akr187","bass":"y98v1v","keys":"15v8yqx","lead":"g0y2at","kick":"r1lyjh","snare":"1wa3976","hat":"1n0wmbx"}, sum = t => { let h = 5381; for (const c of t) h = (h * 33 ^ c.charCodeAt(0)) >>> 0; return h.toString(36); };
+const older = d => { if (!d || !Array.isArray(d.sounds)) return; for (const s of d.sounds) if (good(s) && FIRST[s.id] !== sum(JSON.stringify([s.seq, s.p]))) S.sounds.push({ id: s.id.startsWith('x') ? s.id : 'x1' + s.id, g: 'Yours', name: s.name, what: 'From the first round', seq: s.seq, p: s.p }); if (d.vol >= 0) S.vol = d.vol; };
+const restore = d => { if (!d) return; if (d.round === 2) take(d); else older(d); };
+try { const t = localStorage.getItem(KEY); restore(JSON.parse(t || localStorage.getItem('mega-rally-fm-1'))); } catch {}
 const store = () => { clearTimeout(kept); kept = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} }, 300); };
 
 // ---- notes
@@ -17,16 +21,21 @@ const CARRY = [[3], [3], [3], [3], [1, 3], [1, 2, 3], [1, 2, 3], [0, 1, 2, 3]];
 const quieter = (p, by) => by ? { ...p, op: p.op.map((o, i) => CARRY[p.alg].includes(i) ? { ...o, tl: Math.min(127, o.tl + by) } : o) } : p;
 function on(c, p, n, by = 0) { K(c, 0); chip.ch[c].op.forEach(o => { o.vol = 1023; o.st = 0; }); W(patchWrites(quieter(p, by), c)); if (p.lfo) chip.write(0, 0x22, p.lfo); W(noteWrites(n, c)); K(c, 1); }
 // ---- what's playing, moved on 50 times a second as the game would
-let fx = null, music = false, beat = 0, held = {}, off = Array(6).fill(0), slides = Array(6).fill(null);
-const play = s => { const q = s && parse(s.seq); if (q) fx = { s, q, i: 0, t: 0 }; }, ORDER = [5, 3, 2, 1, 4];
+let fx = null, next = [], music = null, beat = 0, wait4 = 0, held = {}, off = Array(6).fill(0), slides = Array(6).fill(null);
+const play = s => { const q = s && parse(s.seq); next = []; if (q) fx = { s, q, i: 0, t: 0 }; }, ORDER = [5, 3, 2, 1, 4];
 function frame() {
   for (let c = 0; c < 6; c++) { if (off[c] && !--off[c]) K(c, 0); const s = slides[c]; if (s) { s.t++; W(noteWrites(s.a + (s.b - s.a) * Math.min(1, s.t / s.n), c)); if (s.t >= s.n) slides[c] = null; } }
-  const go = (c, s, n, len, by, to) => { on(c, s.p, n, by); off[c] = Math.max(1, len); slides[c] = to != null ? { a: n, b: to, n: len, t: 0 } : null; };
-  if (music) { const k = Math.floor(beat / GROOVE.step) % 32, busy = c => fx && ORDER.slice(0, fx.max || 1).includes(c);
-    if (beat % GROOVE.step === 0) { const b = note(GROOVE.bass[k]), B = find('bass'), Q = find('keys'), D = find({ k: 'kick', s: 'snare', h: 'hat' }[GROOVE.drums[k]]); if (b && B) go(0, B, b, 5, 4); if (Q) for (const g of GROOVE.keys) if (g[3] === k) for (let i = 0; i < 3; i++) if (!busy(i + 1)) go(i + 1, Q, note(g[i]), g[4] * GROOVE.step - 2, 10); const q = D && parse(D.seq); if (q && !busy(4)) go(4, D, q[0].n[0], Math.min(q[0].t, 5), 6, q[0].to); } beat++; }
-  if (fx) { if (fx.t <= 0) { const q = fx.q[fx.i++]; if (!q) fx = null; else { fx.t = q.t; fx.max = Math.max(fx.max || 0, q.n.length); q.n.forEach((n, i) => go(ORDER[i], fx.s, n, q.t - 1 || 1, q.n.length > 2 ? 5 : q.n.length > 1 ? 2 : 0, q.to)); } } if (fx) fx.t--; }
+  const go = (c, s, n, len, by, to) => { on(c, s.p, n, by); off[c] = Math.max(1, len); slides[c] = to != null ? { a: n, b: to, n: len, t: 0 } : null; }; if (!fx && next.length && --next[0].gap <= 0) { const q = next.shift(); const k = parse(q.s.seq); if (k) fx = { s: q.s, q: k, i: 0, t: 0 }; }
+  if (music) { const T = music, busy = c => fx && ORDER.slice(0, fx.max || 1).includes(c);
+    if (wait4 <= 0) { const k = beat % T.bass.length, len = n => Math.max(2, Math.round(n * (T.step[0] + T.step.at(-1)) / 2) - 2), B = find('bass'), b = note(T.bass[k]), C = find(T.by), D = find({ k: 'kick', s: 'snare', h: 'hat' }[T.drums[k]]), q = D && parse(D.seq), L = T.tune?.[k], A = find('lead');
+      wait4 = T.step[beat % T.step.length]; if (b && B) go(0, B, b, len(1) + 1, 4);
+      const chord = (ns, n) => ns.split(' ').forEach((x, i) => { if (C && !busy(i + 1)) go(i + 1, C, note(x), len(n), T.by === 'keys' ? 10 : 15); }), bar = T.chords[k >> 4];
+      for (const h of bar.slice(1)) if (h[0] === (k & 15)) chord(bar[0], h[1]); for (const x of T.extra || []) if (x[0] === k) chord(x[2], x[1]);
+      if (q && !busy(4)) go(4, D, q[0].n[0], Math.min(q[0].t, 5), 6, q[0].to); if (L && A && !busy(5)) go(5, A, L.n, len(L.t), 7); beat++; }
+    wait4--; }
+  if (fx) { if (fx.t <= 0) { const q = fx.q[fx.i++]; if (!q) fx = null; else { fx.t = q.t; fx.max = Math.max(fx.max || 0, q.n.length); q.n.forEach((n, i) => go(ORDER[i], fx.s, n, q.t - 1 || 1, q.n.length > 2 ? 5 : q.n.length > 1 ? 2 : 0, q.to == null ? null : q.to + n - q.n[0])); } } if (fx) fx.t--; }
 }
-const hush = () => { fx = null; music = false; off.fill(0); slides.fill(null); for (let c = 0; c < 6; c++) { K(c, 0); chip.ch[c].op.forEach(o => { o.vol = 1023; o.st = 0; }); } };
+const hush = () => { fx = null; next = []; music = null; off.fill(0); slides.fill(null); for (let c = 0; c < 6; c++) { K(c, 0); chip.ch[c].op.forEach(o => { o.vol = 1023; o.st = 0; }); } };
 let ctx, tick = 0, frac = 0, hist = new Float32Array(2048), hp = 0;
 function begin() {
   if (ctx) return ctx.resume(); const A = window.AudioContext || window.webkitAudioContext; try { ctx = new A({ sampleRate: Math.round(YM_RATE) }); } catch { ctx = new A(); }
@@ -53,7 +62,7 @@ const fig = a => { const [p, l] = FIG[a], X = i => 9 + p[i][0] * 24, Y = i => 9 
 const sl = (id, name, v, hi, show = v => v, lo = 0) => `<label>${name} <output id="${id}-o">${show(v)}</output><input type="range" id="${id}" min="${lo}" max="${hi}" value="${v}"></label>`;
 const DT = [0, 1, 2, 3, 0, -1, -2, -3], dtReg = v => v < 0 ? 4 - v : v, SHOW = { mul: v => v ? '×' + v : '×½', dt: v => v > 0 ? '+' + v : v, lfo: v => v ? 'speed ' + v : 'off' };
 const draw = () => {
-  const s = find(S.sel), p = s.p; $('list').innerHTML = S.sounds.map(x => `<button data-id="${esc(x.id)}" aria-pressed="${x.id === S.sel}">${esc(x.name)}<small>${esc(x.what || 'Yours')}</small></button>`).join('');
+  const s = find(S.sel), p = s.p; $('list').innerHTML = ['Menu', 'Race', 'Music', 'Yours'].map(g => { const l = S.sounds.filter(x => (x.g || 'Yours') === g); return l.length ? `<h3>${g}</h3><div>${l.map(x => `<button data-id="${esc(x.id)}" aria-pressed="${x.id === S.sel}">${esc(x.name)}<small>${esc(x.what || 'Yours')}</small></button>`).join('')}</div>` : ''; }).join('');
   $('uses').innerHTML = Object.entries(USES).map(([k, v]) => `<label for="u-${k}">${v[0]}<select id="u-${k}">${S.sounds.map(x => `<option value="${esc(x.id)}"${x.id === S.uses[k] ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>`).join('');
   $('name').textContent = s.name; $('seq').value = s.seq; const own = !SOUNDS.some(x => x.id === s.id); $('del').disabled = !own; $('reset').disabled = own; $('undo').disabled = !back.length; $('vol').value = S.vol; $('vol-o').textContent = S.vol + '%';
   $('algs').innerHTML = FIG.map((_, i) => `<button data-a="${i}" aria-pressed="${i === p.alg}" aria-label="Wiring ${i + 1}">${fig(i)}</button>`).join('');
@@ -72,9 +81,12 @@ $('algs').onclick = e => { const b = e.target.closest('button'); if (!b) return;
 $('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.sel = b.dataset.id; draw(); sound(find(S.sel)); store(); };
 $('uses').onchange = e => { S.uses[e.target.id.slice(2)] = e.target.value; store(); use(e.target.id.slice(2)); };
 $('seq').oninput = e => { const q = parse(e.target.value), help = $('seqn'); if (!q) { help.style.color = 'var(--pink)'; return; } help.style.color = ''; if (Date.now() - lastEdit > 600) save(); lastEdit = Date.now(); find(S.sel).seq = e.target.value; store(); }; $('seq').onkeydown = e => { if (e.key === 'Enter') sound(find(S.sel)); };
-$('hear').onclick = () => sound(find(S.sel)); $('groove').onclick = async () => { await begin(); music = !music; beat = 0; if (!music) hush(); $('groove').textContent = music ? 'Stop the music' : 'Play the music'; $('groove').setAttribute('aria-pressed', music); }; $('stop').onclick = () => { hush(); $('groove').textContent = 'Play the music'; $('groove').setAttribute('aria-pressed', false); };
+$('hear').onclick = () => sound(find(S.sel)); const tunes = () => { $('tunes').innerHTML = TUNES.map(t => `<button data-t="${t.id}" aria-pressed="${music === t}">${t.name}</button>`).join(''); }; tunes();
+for (const t of TUNES) { t.tune = {}; let k = 0; for (const e of t.lead ? parse(t.lead) : []) { if (e.n.length) t.tune[k] = { n: e.n[0], t: e.t }; k += e.t; } }
+$('tunes').onclick = async e => { const t = TUNES.find(t => t.id === e.target.dataset.t); if (!t) return; await begin(); const same = music === t; hush(); if (!same) { music = t; beat = wait4 = 0; } tunes(); }; $('stop').onclick = () => { hush(); tunes(); };
+$('race').onclick = async () => { await begin(); const q = ['ready', 'ready', 'ready', 'go', 'lap', 'last', 'finish', 'win'].map((id, i) => ({ s: find(id), gap: [1, 30, 30, 30, 50, 60, 60, 40][i] })); hush(); tunes(); next = q; };
 $('vol').oninput = e => { S.vol = +e.target.value; $('vol-o').textContent = S.vol + '%'; store(); };
-const addSound = (name, p, seq) => { save(); const id = 'x' + Date.now().toString(36); S.sounds.push({ id, name: name.slice(0, 40), what: 'Yours', seq, p }); S.sel = id; draw(); store(); };
+const addSound = (name, p, seq) => { save(); const id = 'x' + Date.now().toString(36); S.sounds.push({ id, g: 'Yours', name: name.slice(0, 40), what: 'Yours', seq, p }); S.sel = id; draw(); store(); };
 $('dup').onclick = () => { const s = find(S.sel); addSound(s.name + ' copy', copy(s.p), s.seq); }; $('undo').onclick = () => { S.sounds = JSON.parse(back.pop()); if (!find(S.sel)) S.sel = S.sounds[0].id; for (const k in S.uses) if (!find(S.uses[k])) S.uses[k] = USES[k][1]; draw(); store(); };
 $('reset').onclick = () => { save(); const d = copy(SOUNDS.find(s => s.id === S.sel)); Object.assign(find(S.sel), d); draw(); store(); }; $('del').onclick = () => { save(); S.sounds = S.sounds.filter(s => s.id !== S.sel); S.sel = S.sounds[0].id; for (const k in S.uses) if (!find(S.uses[k])) S.uses[k] = USES[k][1]; draw(); store(); };
 $('rnd').onclick = () => { save(); const p = find(S.sel).p, R = (v, by, lo, hi) => clamp(v + Math.round((Math.random() * 2 - 1) * by), lo, hi); if (Math.random() < .3) p.alg = Math.floor(Math.random() * 8); p.fb = R(p.fb, 2, 0, 7); p.op.forEach((o, i) => { const c = CARRY[p.alg].includes(i); if (!c && Math.random() < .5) o.mul = R(o.mul, 4, 0, 15); o.tl = c ? clamp(o.tl, 4, 24) : R(o.tl, 12, 10, 70); o.dr = R(o.dr, 4, 0, 31); o.sr = R(o.sr, 3, 0, 31); o.dt = dtReg(R(DT[o.dt], 1, -3, 3)); }); draw(); sound(find(S.sel)); store(); };
@@ -89,9 +101,9 @@ const tfiIn = b => { if (b.length !== 42) return null; const p = { alg: b[0] & 7
 $('tfi').onclick = () => $('file').click(); $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const p = tfiIn(new Uint8Array(await f.arrayBuffer())); if (!p) return say("That isn't a .tfi instrument."); addSound(f.name.replace(/\.\w+$/, ''), p, 'C4:25'); say('Added ' + f.name); sound(find(S.sel)); };
 const clip = async t => { try { await navigator.clipboard.writeText(t); say('Copied.'); } catch { $('txt').value = t; $('txt').closest('details').open = true; say('Copy it from the box below.'); } };
 const code = s => { const r = patchWrites(s.p, 0); return `// ${s.name.replace(/[\r\n]/g, ' ')}: ${s.seq}\n// register, value, for channel 1\nstatic const u8 fm_${s.id}[] = { ` + r.map(w => '0x' + w[1].toString(16) + ',0x' + w[2].toString(16)).join(', ') + ' };'; };
-$('ccode').onclick = () => clip(code(find(S.sel))); $('copy').onclick = () => clip(JSON.stringify(S)); $('load').onclick = () => { try { if (!take(JSON.parse($('txt').value))) throw 0; draw(); store(); say('Loaded.'); } catch { say("Those aren't settings from this page."); } };
+$('ccode').onclick = () => clip(code(find(S.sel))); $('copy').onclick = () => clip(JSON.stringify(S)); $('load').onclick = () => { try { const d = JSON.parse($('txt').value); if (!Array.isArray(d.sounds) || !d.sounds.every(good)) throw 0; S = fresh(); restore(d); draw(); store(); say('Loaded.'); } catch { say("Those aren't settings from this page."); } };
 (async () => { const d = await window.claude?.use?.('downloads'); if (!d) return; $('stfi').hidden = false; $('stfi').onclick = async () => { const s = find(S.sel); try { await d.save({ filename: s.name.replace(/[^\w -]/g, '') + '.tfi', data: new Blob([tfiOut(s.p)], { type: 'application/octet-stream' }) }); say('Saved.'); } catch { say('Not saved.'); } }; })();
 let last = 0; const scope = t => { if (t - last > 50) { last = t; const [g, w, h] = pen($('scope'), 110); g.strokeStyle = '#3fd0b6'; g.lineWidth = 2; g.beginPath(); let s = 0; for (let i = 1; i < 900; i++) if (hist[(hp + i) & 2047] <= 0 && hist[(hp + i + 1) & 2047] > 0) { s = i; break; } for (let x = 0; x < w; x++) g.lineTo(x, h / 2 - clamp(hist[(hp + 1 + s + Math.floor(x / w * 1100)) & 2047], -1, 1) * h * .46); g.stroke(); } requestAnimationFrame(scope); };
-window.claude?.hot?.snapshot?.(() => S); const boot = d => { if (d && d.sounds) take(d); draw(); screen(); requestAnimationFrame(scope); }; if (window.claude?.hot?.ready) window.claude.hot.ready(boot); else boot(window.claude?.hot?.data);
-new ResizeObserver(() => shapes()).observe($('ops')); window.LAB = { get S() { return S; }, chip, frame, play, parse, hush, find, tfiIn, tfiOut, set music(v) { music = v; beat = 0; }, get fx() { return fx; } };
+window.claude?.hot?.snapshot?.(() => S); const boot = d => { if (d && d.sounds) { S = fresh(); restore(d); } draw(); screen(); requestAnimationFrame(scope); }; if (window.claude?.hot?.ready) window.claude.hot.ready(boot); else boot(window.claude?.hot?.data);
+new ResizeObserver(() => shapes()).observe($('ops')); window.LAB = { get S() { return S; }, chip, frame, play, parse, hush, find, tfiIn, tfiOut, set music(v) { hush(); music = v ? TUNES.find(t => t.id === v) : null; beat = wait4 = 0; }, get fx() { return fx; } };
 }

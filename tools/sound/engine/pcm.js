@@ -51,10 +51,10 @@ const level = (x, top = .97) => { let m = 1e-9; for (const v of x) m = Math.max(
 // When each cylinder fires, in degrees of the two turns it takes them all to
 const FIRING = { '1': [0], '2': [0, 360], '4': [0, 180, 360, 540], '5': [0, 144, 288, 432, 576], '6': [0, 120, 240, 360, 480, 600], 'V6': [0, 90, 240, 330, 480, 570] };
 // An engine from nothing. e: cyl, rpm, rate, cycles (how many turns-of-two in the loop), load 0-1, rough (cylinders unalike), wander (each bang unalike),
-// pipe (metres), ring (how much the pipe rings), open (muffler, 0-1), hiss, bite (distortion), seed
+// snap (how sharp each bang is, 0-1), body (the note the car's shell rings at, Hz), pipe (metres), ring (how much the pipe rings), open (muffler, 0-1), hiss, bite (distortion), seed
 function makeEngine(e) {
   const ang = FIRING[e.cyl], secs = e.cycles * 120 / e.rpm, N = 1 << Math.ceil(Math.log2(secs * 48000)), x = new Float64Array(N), rnd = noise(e.seed * 7919 + 13);
-  const even = ang.map(() => [1 + rnd() * e.rough * .55, rnd() * e.rough * .0012]), wide = 30 / e.rpm * (.22 + .25 * (1 - e.load));
+  const even = ang.map(() => [1 + rnd() * e.rough * .55, rnd() * e.rough * .0012]), snap = (e.snap || 0) * (.4 + .6 * e.load), body = e.body || 420, wide = 30 / e.rpm * (.22 + .25 * (1 - e.load)) * (1 - .88 * snap);
   for (let c = 0; c < e.cycles; c++) ang.forEach((a, k) => {
     const t = (c + a / 720) * 120 / e.rpm + even[k][1] + rnd() * e.wander * .0008, g = even[k][0] * (1 + rnd() * e.wander * .5), at = t / secs * N, n = Math.ceil(wide * 9 / secs * N);
     for (let i = 0; i < n; i++) { const s = (i - (at - Math.floor(at))) / N * secs / wide; if (s < 0) continue;
@@ -64,7 +64,7 @@ function makeEngine(e) {
   const trip = 2 * e.pipe / 500, cut = 500 + e.open * (900 + 5600 * (.35 + .65 * e.load)), y = ring(x, secs, f => {
     if (f < 1) return [0, 0];
     const damp = e.ring * .9 / Math.sqrt(1 + (f / 2200) ** 2), a = 2 * Math.PI * f * trip, dr = 1 + damp * Math.cos(a), di = -damp * Math.sin(a), m = dr * dr + di * di; // a pipe open at one end
-    const g = 1 / Math.sqrt(1 + (f / cut) ** 4) * (f * f / (f * f + 45 * 45)) * (1 + .9 * Math.exp(-(((f - 420) / 260) ** 2)) * e.load);
+    const g = 1 / Math.sqrt(1 + (f / cut) ** 4) * (f * f / (f * f + 45 * 45)) * (1 + .9 * (1 + 1.6 * snap) * Math.exp(-(((f - body) / (body * .62)) ** 2)) * e.load);
     return [g * dr / m, -g * di / m];
   });
   let rms = 0; for (const v of y) rms += v * v; rms = Math.sqrt(rms / N) || 1; const drive = (.25 + e.bite * 1.9) / rms;
