@@ -260,7 +260,8 @@ Build 21 (2 January 2027). Sean: the hard, stepped edges are fine, the light ove
 - Sean's calls on round two (2 January): "menu and race fm sounds are spot on now"; "engines sound great too", all nine fit their cars, so none are merged; Choose A. "The music sounds great", but probably not for this game.
 - In build 22: all nine engines, tyres on every surface, knocks, gear changes, turbo and supercharger, the rival with distance, side and doppler, and the FM sounds. How it works: how-it-works.md, "Sound".
   Cost (emulator, `cost.sh` with rivals, 1,400 frames a course): dropped frames over the ten courses went from 108 to 149. NIGHT is the worst, 27 to 44. Thrown about by hand (`slide_test.sh`, about 1,050 frames): FLAT RING 0 and 0, NIGHT 64 to 99, MIX 37 to 44.
-  The page's Not allowed, Car picked and Pause sounds are on the disc, with nothing to use them yet. Music isn't in.
+  Sean on build 22 in the game: no sound when the grid first appears, left and right the same as up and down (both done in build 23), "rest was fine".
+  The page's Title, Change, Not allowed, Car picked and Pause sounds are on the disc, with nothing using them. Music isn't in.
 - Stereo costs no voices: each voice has its own left and right level, 0 to 15. Nothing else but pitch and loudness, so filters and the like have to be in the loop, or faked by fading between two.
 - Engines: seven of the nine cars are fours, the Quattro a five, the 6R4 a V6 (its uneven firing is a guess). None is a straight six. Each car has an on-power and an off-power loop, 4 to 5KB the pair.
   All nine cars, every surface and every knock come to 57.75KB of the chip's 64, loaded together (the page's count); merged to five engines 39.5KB. One race alone is about 18KB.

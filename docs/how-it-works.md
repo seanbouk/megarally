@@ -229,7 +229,7 @@ video memory or colours. Fog alone is fine (`FOG_ONLY`). Colours: 10-15 of the b
 | Word RAM +0x20000 | the cars' panel pictures, 94 of 128KB used by nine cars |
 | Sub CPU 0x6000 | boot program and file loader. The game starts at 0x10000, stack at 0x7FFF0 |
 | Word RAM +0x7000, at boot only | `fm.bin`, on its way to the Z80's memory |
-| Main work RAM 0xFF8000 | main program and tables. **Nearly full**: `__bss_end` must stay below 0xFFFFF800 and is at 0xFFFFF71C (228 bytes). Mark anything that isn't in a hurry `SMALL`. 0xFF1000-0xFF7FFF is free |
+| Main work RAM 0xFF8000 | main program and tables. **Nearly full**: `__bss_end` must stay below 0xFFFFF800 and is at 0xFFFFF6F8 (264 bytes). Mark anything that isn't in a hurry `SMALL`. 0xFF1000-0xFF7FFF is free |
 | VRAM 0x0000-0xA7FF | tiles (1,344; `gen_game.py` prints how many are used) |
 | VRAM 0xA800 / 0xAC00 / 0xB000 / 0xC000 / 0xE000 | line scroll / sprites / window / plane A / plane B |
 

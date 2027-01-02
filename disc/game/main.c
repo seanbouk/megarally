@@ -307,8 +307,6 @@ static SMALL u16 menu(void) {             /* 1: tests wanted */
     at(1, 27); str("B GO  A BRAKE  C HANDBRAKE  XYZ TUNE");
     grid();
     VCTRL = 0x8174;
-    static u16 been;
-    if (!been) { been = 1; fm_play(FM_TITLE); }
     for (;;) {
         u16 v = vblanks; while (v == vblanks) ;
         u16 hit = pad_hit, car_was = sel_car, course_was = sel_course; pad_hit = 0;
@@ -316,7 +314,7 @@ static SMALL u16 menu(void) {             /* 1: tests wanted */
         if (hit & P_DOWN && sel_course < NCOURSES - 1) sel_course++;
         if (hit & P_LEFT && sel_car) sel_car--;
         if (hit & P_RIGHT && sel_car < NCARS - 1) sel_car++;
-        if (sel_car != car_was) fm_play(FM_CHANGE); else if (sel_course != course_was) fm_play(FM_MOVE);
+        if (sel_car != car_was || sel_course != course_was) fm_play(FM_MOVE);
         if (hit & (P_UP | P_DOWN | P_LEFT | P_RIGHT)) grid();
         if (hit & P_C) { fm_play(FM_PAGE); return 1; }
         if (hit & (P_START | P_A | P_B)) { fm_play(FM_START); return 0; }
